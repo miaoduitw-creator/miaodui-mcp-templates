@@ -1,0 +1,128 @@
+{
+  "bundleName": "Miaodui Pure-Compute MCP — Make.com Blueprint + Claude/Cursor MCP Config",
+  "version": "1.0.0",
+  "homepage": "https://mcp.miaodui.workers.dev/",
+  "actors": {
+    "invoiceValidator": {
+      "slug": "snowy_divide_r1t/structured-invoice-line-validator",
+      "actorId": "IR8nejtJWqeImE87w",
+      "storeUrl": "https://apify.com/snowy_divide_r1t/structured-invoice-line-validator",
+      "syncEndpoint": "https://api.apify.com/v2/acts/snowy_divide_r1t~structured-invoice-line-validator/run-sync-get-dataset-items",
+      "pricing": "$0.004 per validated invoice (Pay-Per-Event)"
+    },
+    "ragTableChunker": {
+      "slug": "snowy_divide_r1t/rag-table-aware-chunker",
+      "actorId": "Pbbi0E9XK8Wq1dy74",
+      "storeUrl": "https://apify.com/snowy_divide_r1t/rag-table-aware-chunker",
+      "syncEndpoint": "https://api.apify.com/v2/acts/snowy_divide_r1t~rag-table-aware-chunker/run-sync-get-dataset-items",
+      "pricing": "$0.002 per chunked document (Pay-Per-Event)"
+    }
+  },
+  "makeBlueprint": {
+    "name": "Make.com — AI Invoice OCR to Deterministic Audit Router",
+    "flow": [
+      {
+        "id": 1,
+        "module": "gateway:CustomWebHook",
+        "version": 1,
+        "metadata": {
+          "designer": { "x": 0, "y": 0 }
+        },
+        "parameters": {
+          "hook": "YOUR_MAKE_WEBHOOK_ID"
+        }
+      },
+      {
+        "id": 2,
+        "module": "http:ActionSendData",
+        "version": 3,
+        "metadata": {
+          "designer": { "x": 300, "y": 0 }
+        },
+        "mapper": {
+          "url": "https://api.apify.com/v2/acts/snowy_divide_r1t~structured-invoice-line-validator/run-sync-get-dataset-items",
+          "method": "post",
+          "headers": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_APIFY_API_TOKEN"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ],
+          "bodyType": "raw",
+          "contentType": "application/json",
+          "parseResponse": true,
+          "data": "{\"invoice\": {{1.invoice}}, \"options\": {\"toleranceMinorUnits\": 1, \"strictTaxId\": true, \"autoCorrectOutput\": true}}"
+        }
+      },
+      {
+        "id": 3,
+        "module": "builtin:BasicRouter",
+        "version": 1,
+        "metadata": {
+          "designer": { "x": 600, "y": 0 }
+        },
+        "routes": [
+          {
+            "label": "VALID -> Write normalizedInvoice to ERP / Airtable",
+            "filter": {
+              "name": "No Hallucination",
+              "conditions": [
+                [
+                  { "a": "{{2.data[1].status}}", "o": "text:equal", "b": "VALID" },
+                  { "a": "{{2.data[1].hallucinationDetected}}", "o": "boolean:equal", "b": false }
+                ]
+              ]
+            }
+          },
+          {
+            "label": "INVALID -> Notify Slack / Email with auditTrail delta",
+            "filter": {
+              "name": "Math Error Caught",
+              "conditions": [
+                [
+                  { "a": "{{2.data[1].hallucinationDetected}}", "o": "boolean:equal", "b": true }
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "claudeDesktopMcpConfig": {
+    "mcpServers": {
+      "miaodui-pure-compute": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@apify/actors-mcp-server",
+          "--actors",
+          "snowy_divide_r1t/structured-invoice-line-validator,snowy_divide_r1t/rag-table-aware-chunker"
+        ],
+        "env": {
+          "APIFY_TOKEN": "YOUR_APIFY_API_TOKEN"
+        }
+      }
+    }
+  },
+  "cursorMcpConfig": {
+    "mcpServers": {
+      "miaodui-pure-compute": {
+        "command": "npx",
+        "args": [
+          "-y",
+          "@apify/actors-mcp-server",
+          "--actors",
+          "snowy_divide_r1t/structured-invoice-line-validator,snowy_divide_r1t/rag-table-aware-chunker"
+        ],
+        "env": {
+          "APIFY_TOKEN": "YOUR_APIFY_API_TOKEN"
+        }
+      }
+    }
+  }
+}
