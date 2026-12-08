@@ -1,6 +1,32 @@
 {
-  "name": "RAG Table-Safe Markdown & HTML Ingestion Pipeline (Apify MCP)",
+  "name": "Split Markdown & HTML Financial Tables for RAG Without Losing Column Headers",
   "nodes": [
+    {
+      "parameters": {
+        "content": "## Overview & Table-Safe RAG Architecture\n\n**Problem:** Naive text splitters slice Markdown and HTML `<table>` blocks mid-row, stripping column headers from downstream chunks so vector search retrieves meaningless orphan numbers.\n\n**Workflow Steps:**\n1. **Webhook Receiver** ingests raw Markdown or HTML documents (swap for Notion, Google Drive, or Confluence triggers).\n2. **Chunk Tables Safely (Apify)** runs zero-scraping pure-compute AST chunking (`snowy_divide_r1t/rag-table-aware-chunker`):\n   - Keeps complete tables intact whenever they fit within `maxTokens`.\n   - Splits oversized tables strictly along row boundaries and **auto-repeats original headers** on every continuation chunk (`tableSplitPart: \"1/N\"`).\n   - Injects hierarchical `H1 > H2 > H3` breadcrumbs & CJK/English token counts.\n3. **Normalize Chunk Metadata** prepares clean IDs and metadata.\n4. **Upsert to Vector Store** sends chunks to Supabase, Pinecone, Qdrant, or Weaviate.",
+        "height": 320,
+        "width": 520,
+        "color": 4
+      },
+      "id": "sticky-overview-rag",
+      "name": "Sticky Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "content": "## Setup & Credentials (2 Minutes)\n\n1. **Get a Free Apify API Token:** Create a free Apify account (**$5–$10 free monthly credits**, no credit card required—enough to chunk 2,000+ documents; Pay-Per-Event is **$0.002/doc** afterward).\n2. **Create n8n Header Auth Credential:**\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_TOKEN`\n   - Attach it to **Chunk Tables Safely with Repeated Headers (Apify)**.\n3. **Connect Your Vector Store:** Set your vector DB upsert URL + Header Auth credential in the final node (or replace it with n8n's native Supabase / Pinecone / Qdrant node).\n\n**Sample Test Payload (POST to Webhook):**\n```json\n{\"docId\":\"q4-margins\",\"content\":\"# Q4 Report\\n\\n| Region | Revenue | Margin |\\n|---|---|---|\\n| NA | $1.2M | 76% |\\n| EMEA | $840K | 74% |\"}\n```\nLive browser sandbox: https://mcp.miaodui.workers.dev/",
+        "height": 320,
+        "width": 580,
+        "color": 5
+      },
+      "id": "sticky-setup-rag",
+      "name": "Sticky Note: Setup & Credentials",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [710, 40]
+    },
     {
       "parameters": {
         "httpMethod": "POST",
@@ -12,20 +38,18 @@
       "name": "Webhook: Receive Markdown or HTML Doc",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [220, 300],
-      "notes": "Pass { docId, content } from Google Drive, Notion, Confluence, or internal CMS."
+      "position": [200, 460],
+      "notes": "Pass { docId, content } via POST. Swap for Notion, Google Drive, or Confluence triggers."
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/snowy_divide_r1t~rag-table-aware-chunker/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -40,36 +64,72 @@
         }
       },
       "id": "node-apify-chunker",
-      "name": "Apify: RAG Table-Aware Chunker ($0.002/doc)",
+      "name": "Chunk Tables Safely with Repeated Headers (Apify)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [500, 300],
-      "notes": "Zero-scraping pure-compute chunker. Protects tables & auto-repeats headers on splits. Store: https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
+      "position": [490, 460],
+      "notes": "Select an HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping pure-compute Actor ($0.002/doc): https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
     },
     {
       "parameters": {
-        "fieldToSplitOut": "content",
-        "include": "allOtherFields",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-chunk-id",
+              "name": "chunkId",
+              "value": "={{ $json.docId }}::{{ $json.chunkIndex }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-text",
+              "name": "text",
+              "value": "={{ $json.content }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-chunk-type",
+              "name": "chunkType",
+              "value": "={{ $json.chunkType }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-breadcrumbs",
+              "name": "breadcrumbs",
+              "value": "={{ $json.breadcrumbs }}",
+              "type": "array"
+            },
+            {
+              "id": "assign-token-count",
+              "name": "tokenCount",
+              "value": "={{ $json.tokenCount }}",
+              "type": "number"
+            },
+            {
+              "id": "assign-table-part",
+              "name": "tableSplitPart",
+              "value": "={{ $json.tableSplitPart }}",
+              "type": "string"
+            }
+          ]
+        },
         "options": {}
       },
-      "id": "node-split-chunks",
-      "name": "Split Out: Prepare Individual Chunk Items",
-      "type": "n8n-nodes-base.splitOut",
-      "typeVersion": 1,
-      "position": [780, 300],
-      "notes": "Each Apify dataset item already represents one structured chunk with docId, chunkIndex, breadcrumbs, tokenCount, and tableSplitPart."
+      "id": "node-normalize-chunks",
+      "name": "Normalize Chunk Metadata for Vector DB",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [780, 460],
+      "notes": "Each Apify dataset item is one table-safe chunk with docId, chunkIndex, breadcrumbs, tokenCount, and tableSplitPart."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.VECTOR_DB_UPSERT_URL }}",
+        "url": "",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.VECTOR_DB_API_KEY }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -78,15 +138,15 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"id\": \"{{ $json.docId }}::{{ $json.chunkIndex }}\",\n  \"text\": {{ JSON.stringify($json.content) }},\n  \"metadata\": {\n    \"docId\": \"{{ $json.docId }}\",\n    \"chunkIndex\": {{ $json.chunkIndex }},\n    \"totalChunks\": {{ $json.totalChunks }},\n    \"chunkType\": \"{{ $json.chunkType }}\",\n    \"breadcrumbs\": {{ JSON.stringify($json.breadcrumbs) }},\n    \"tokenCount\": {{ $json.tokenCount }},\n    \"tableSplitPart\": {{ JSON.stringify($json.tableSplitPart) }}\n  }\n}",
+        "jsonBody": "={\n  \"id\": \"{{ $json.chunkId }}\",\n  \"text\": {{ JSON.stringify($json.text) }},\n  \"metadata\": {\n    \"chunkType\": \"{{ $json.chunkType }}\",\n    \"breadcrumbs\": {{ JSON.stringify($json.breadcrumbs) }},\n    \"tokenCount\": {{ $json.tokenCount }},\n    \"tableSplitPart\": {{ JSON.stringify($json.tableSplitPart) }}\n  }\n}",
         "options": {}
       },
       "id": "node-vector-upsert",
-      "name": "Vector DB: Upsert Table-Safe Chunk",
+      "name": "Upsert Table-Safe Chunk to Vector Store",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1060, 300],
-      "notes": "Swap for native Supabase, Pinecone, Qdrant, or Weaviate n8n Vector Store node."
+      "position": [1070, 460],
+      "notes": "Enter your Vector DB upsert endpoint & Header Auth credential, or swap for n8n's native Supabase, Pinecone, Qdrant, or Weaviate Vector Store node."
     }
   ],
   "connections": {
@@ -94,29 +154,29 @@
       "main": [
         [
           {
-            "node": "Apify: RAG Table-Aware Chunker ($0.002/doc)",
+            "node": "Chunk Tables Safely with Repeated Headers (Apify)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Apify: RAG Table-Aware Chunker ($0.002/doc)": {
+    "Chunk Tables Safely with Repeated Headers (Apify)": {
       "main": [
         [
           {
-            "node": "Split Out: Prepare Individual Chunk Items",
+            "node": "Normalize Chunk Metadata for Vector DB",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Split Out: Prepare Individual Chunk Items": {
+    "Normalize Chunk Metadata for Vector DB": {
       "main": [
         [
           {
-            "node": "Vector DB: Upsert Table-Safe Chunk",
+            "node": "Upsert Table-Safe Chunk to Vector Store",
             "type": "main",
             "index": 0
           }
@@ -129,6 +189,7 @@
     "executionOrder": "v1"
   },
   "meta": {
+    "templateVersion": "1.1.0",
     "templateSource": "https://mcp.miaodui.workers.dev/",
     "apifyActor": "https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
   },

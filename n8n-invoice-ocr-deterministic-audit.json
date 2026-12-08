@@ -1,6 +1,45 @@
 {
-  "name": "AI Invoice OCR + Deterministic Math Audit Guardrail v1.1 (Apify MCP)",
+  "name": "Audit LLM-Extracted B2B Invoices with BigInt Math & Safe Human-in-the-Loop ERP Routing",
   "nodes": [
+    {
+      "parameters": {
+        "content": "## Overview & How It Works\n\n**Problem:** LLMs and OCR engines frequently hallucinate invoice math (`3 × $19.99 = $65.00`), drop negative credit-note signs, or trigger floating-point rounding drift. Worse, `qty × unit_price = line_total` is **1 equation with 3 unknowns**—blindly overwriting fields into an ERP is unsafe when multiple fields conflict.\n\n**Workflow Steps:**\n1. **Webhook Receiver** accepts raw invoice text/JSON (swap for Gmail or Google Drive PDF triggers).\n2. **Extract Raw Invoice JSON** parses unstructured text into invoice JSON.\n3. **Audit Invoice Math with BigInt (Apify v1.1)** runs 100% zero-scraping deterministic integer math (`autoCorrectPolicy: \"single_field_only\"`).\n4. **ERP Safety Gate (IF)** checks `isValid === true || safeToAutoWriteErp === true`:\n   - **TRUE** → Auto-writes verified `normalizedInvoice` + audit trail to Google Sheets / ERP.\n   - **FALSE** → Blocks ERP write (`needsHumanReview: true`) and routes side-by-side `rawExtracted` vs `normalizedInvoice` + `discrepancies[]` to Finance Review.",
+        "height": 330,
+        "width": 540,
+        "color": 4
+      },
+      "id": "sticky-overview-invoice",
+      "name": "Sticky Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "content": "## Setup & Credentials (2 Minutes)\n\n1. **Get a Free Apify API Token:** Sign up at apify.com (Free Plan includes **$5–$10 free credits**, no credit card required—enough to audit 1,000+ invoices; Pay-Per-Event is **$0.004/invoice** afterward).\n2. **Create n8n Header Auth Credential:**\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_TOKEN`\n   - Select it in **Audit Invoice Math with BigInt (Apify v1.1)**.\n3. **Configure OCR & Destinations:** Attach your OpenAI/LLM Header Auth credential, pick your Google Sheet, and set your Slack/Ticketing webhook URL in the review node.\n\n**Sample Test Payload (Triggers Ambiguous 3-Unknowns Guardrail):**\n```json\n{\"invoice_number\":\"INV-2026-TEST\",\"vendor_name\":\"Acme Cloud\",\"issue_date\":\"2026-12-09\",\"currency\":\"USD\",\"tax_rate\":\"10%\",\"line_items\":[{\"description\":\"Compute Node\",\"quantity\":3,\"unit_price\":19.99,\"line_total\":65.00}],\"subtotal\":65.00,\"tax_amount\":6.50,\"total\":71.50}\n```\nTry free client-side sandbox first: https://mcp.miaodui.workers.dev/",
+        "height": 330,
+        "width": 580,
+        "color": 5
+      },
+      "id": "sticky-setup-invoice",
+      "name": "Sticky Note: Setup & Credentials",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [730, 40]
+    },
+    {
+      "parameters": {
+        "content": "## Accounting Safety Gate & Dual Audit Trail\n\n- **ERP Auto-Write Rule:** Only invoices with `isValid === true` OR uniquely single-field reconciled (`safeToAutoWriteErp === true`) enter the top ERP branch.\n- **Zero Silent Overwrites:** Multi-field or 3-unknown mismatches set `needsHumanReview: true`, `reviewReason: \"ambiguous_multi_field_mismatch\"`, and `safeToAutoWriteErp: false`, preserving both `rawExtracted` and `normalizedInvoice` side-by-side for human sign-off.",
+        "height": 175,
+        "width": 660,
+        "color": 6
+      },
+      "id": "sticky-safety-gate",
+      "name": "Sticky Note: ERP Safety Gate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1000, 740]
+    },
     {
       "parameters": {
         "httpMethod": "POST",
@@ -12,20 +51,18 @@
       "name": "Webhook: Receive Invoice Payload",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [220, 300],
-      "notes": "Trigger this workflow from Gmail attachment, Google Drive PDF upload, or ERP webhook."
+      "position": [200, 500],
+      "notes": "Accepts raw invoice JSON or OCR text via POST. Swap for Gmail Attachment or Google Drive PDF trigger in production."
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.OPENAI_API_KEY }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -34,27 +71,25 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Extract invoice fields as JSON: invoice_number, vendor_name, vendor_tax_id, issue_date, due_date, currency, tax_rate, line_items[{description, quantity, unit_price, line_total}], subtotal, tax_amount, total.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify($json.body.rawInvoiceText || $json.body) }}\n    }\n  ]\n}",
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Extract invoice fields as strict JSON: invoice_number, vendor_name, vendor_tax_id, issue_date, due_date, currency, tax_rate, line_items[{description, quantity, unit_price, line_total}], subtotal, tax_amount, total.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify($json.body.rawInvoiceText || $json.body) }}\n    }\n  ]\n}",
         "options": {}
       },
       "id": "node-ai-ocr-extract",
-      "name": "AI OCR / LLM Extract Raw JSON",
+      "name": "Extract Raw Invoice JSON (LLM / OCR)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [470, 300],
-      "notes": "Replace with any OCR / Claude / Mistral / Gemini extraction node. Outputs raw invoice JSON."
+      "position": [470, 500],
+      "notes": "Select an HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>), or replace with Claude / Mistral / Gemini OCR node."
     },
     {
       "parameters": {
         "method": "POST",
         "url": "https://api.apify.com/v2/acts/snowy_divide_r1t~structured-invoice-line-validator/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.APIFY_TOKEN }}"
-            },
             {
               "name": "Content-Type",
               "value": "application/json"
@@ -69,11 +104,11 @@
         }
       },
       "id": "node-apify-validator",
-      "name": "Apify: Deterministic Invoice Audit v1.1 ($0.004/inv)",
+      "name": "Audit Invoice Math with BigInt (Apify v1.1)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [740, 300],
-      "notes": "v1.1 safe single-field reconciliation: only sets safeToAutoWriteErp=true when isValid OR fixing 1 single field uniquely reconciles the entire invoice. Preserves rawExtracted + normalizedInvoice + discrepancies[]. Store: https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
+      "position": [750, 500],
+      "notes": "Select an HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping pure-compute Actor ($0.004/invoice): https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
     },
     {
       "parameters": {
@@ -108,18 +143,18 @@
         "options": {}
       },
       "id": "node-if-safe-erp",
-      "name": "IF: Safe to Auto-Write ERP? (isValid || safeToAutoWriteErp)",
+      "name": "Check ERP Write Safety Gate",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1020, 300],
-      "notes": "TRUE -> Only valid or uniquely single-field reconciled invoices enter ERP. FALSE -> All ambiguous multi-field mismatches route to Human Review with rawExtracted vs normalizedInvoice side-by-side."
+      "position": [1030, 500],
+      "notes": "TRUE only if isValid === true OR safeToAutoWriteErp === true. All ambiguous mismatches go to Human Review."
     },
     {
       "parameters": {
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "YOUR_GOOGLE_SHEET_ID",
+          "value": "",
           "mode": "id"
         },
         "sheetName": {
@@ -146,27 +181,78 @@
         "options": {}
       },
       "id": "node-gsheets-erp",
-      "name": "Google Sheets / ERP: Write Safe Invoice (+ Audit Trail)",
+      "name": "Append Verified Invoice to ERP Sheet",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.4,
-      "position": [1320, 190],
-      "notes": "Auto-posts ONLY when isValid === true || safeToAutoWriteErp === true, while preserving rawExtracted JSON for accounting audit trail."
+      "position": [1340, 400],
+      "notes": "Connect your Google Sheets credential and select your destination spreadsheet. Preserves rawExtracted JSON alongside normalizedInvoice."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "assign-review-status",
+              "name": "reviewStatus",
+              "value": "PENDING_HUMAN_REVIEW",
+              "type": "string"
+            },
+            {
+              "id": "assign-invoice-no",
+              "name": "invoiceNumber",
+              "value": "={{ $json.invoiceNumber || 'UNKNOWN' }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-review-reason",
+              "name": "reviewReason",
+              "value": "={{ $json.reviewReason }}",
+              "type": "string"
+            },
+            {
+              "id": "assign-discrepancies",
+              "name": "discrepancies",
+              "value": "={{ $json.discrepancies }}",
+              "type": "array"
+            },
+            {
+              "id": "assign-raw-extracted",
+              "name": "rawExtracted",
+              "value": "={{ $json.rawExtracted }}",
+              "type": "object"
+            },
+            {
+              "id": "assign-normalized",
+              "name": "normalizedInvoice",
+              "value": "={{ $json.normalizedInvoice }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-format-review",
+      "name": "Format Human Review Audit Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [1340, 600],
+      "notes": "Packages side-by-side rawExtracted, normalizedInvoice, and discrepancies[] for finance reviewers."
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "url": "",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"text\": \"🚨 Human Review Required (ERP Write Blocked) | Invoice: {{ $json.invoiceNumber || 'UNKNOWN' }} | Reason: {{ $json.reviewReason }} | SafeToAutoWriteErp: {{ $json.safeToAutoWriteErp }} | Discrepancies: {{ JSON.stringify($json.discrepancies) }} | RawExtracted: {{ JSON.stringify($json.rawExtracted) }} | NormalizedSnapshot: {{ JSON.stringify($json.normalizedInvoice) }}\"\n}",
+        "jsonBody": "={\n  \"text\": \"Human Review Required (ERP Write Blocked) | Invoice: {{ $json.invoiceNumber }} | Reason: {{ $json.reviewReason }} | Discrepancies: {{ JSON.stringify($json.discrepancies) }}\",\n  \"rawExtracted\": {{ JSON.stringify($json.rawExtracted) }},\n  \"normalizedInvoice\": {{ JSON.stringify($json.normalizedInvoice) }}\n}",
         "options": {}
       },
       "id": "node-human-review-queue",
-      "name": "Human Review Queue: Side-by-Side Raw vs Normalized",
+      "name": "Send Alert to Finance Review Queue",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1320, 410],
-      "notes": "Receives all ambiguous multi-field mismatches (needsHumanReview=true, safeToAutoWriteErp=false) with rawExtracted, normalizedInvoice, and discrepancies[] side-by-side. Never overwrites ERP blindly."
+      "position": [1610, 600],
+      "notes": "Enter your Slack, Microsoft Teams, or internal ticketing webhook URL (or swap for the native Slack/Email node)."
     }
   ],
   "connections": {
@@ -174,47 +260,58 @@
       "main": [
         [
           {
-            "node": "AI OCR / LLM Extract Raw JSON",
+            "node": "Extract Raw Invoice JSON (LLM / OCR)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AI OCR / LLM Extract Raw JSON": {
+    "Extract Raw Invoice JSON (LLM / OCR)": {
       "main": [
         [
           {
-            "node": "Apify: Deterministic Invoice Audit v1.1 ($0.004/inv)",
+            "node": "Audit Invoice Math with BigInt (Apify v1.1)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Apify: Deterministic Invoice Audit v1.1 ($0.004/inv)": {
+    "Audit Invoice Math with BigInt (Apify v1.1)": {
       "main": [
         [
           {
-            "node": "IF: Safe to Auto-Write ERP? (isValid || safeToAutoWriteErp)",
+            "node": "Check ERP Write Safety Gate",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "IF: Safe to Auto-Write ERP? (isValid || safeToAutoWriteErp)": {
+    "Check ERP Write Safety Gate": {
       "main": [
         [
           {
-            "node": "Google Sheets / ERP: Write Safe Invoice (+ Audit Trail)",
+            "node": "Append Verified Invoice to ERP Sheet",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Human Review Queue: Side-by-Side Raw vs Normalized",
+            "node": "Format Human Review Audit Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Human Review Audit Payload": {
+      "main": [
+        [
+          {
+            "node": "Send Alert to Finance Review Queue",
             "type": "main",
             "index": 0
           }
@@ -227,7 +324,7 @@
     "executionOrder": "v1"
   },
   "meta": {
-    "templateVersion": "1.1.0",
+    "templateVersion": "1.1.1",
     "templateSource": "https://mcp.miaodui.workers.dev/",
     "apifyActor": "https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
   },
