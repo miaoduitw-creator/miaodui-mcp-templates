@@ -3,8 +3,17 @@
 Ready-to-import automation blueprints and MCP configurations for **zero-scraping, 100% deterministic pure-compute Apify Actors**.
 
 - **Interactive Browser Playground (No Login Required)**: [https://mcp.miaodui.workers.dev/](https://mcp.miaodui.workers.dev/)
-- **Actor 1 — Structured Invoice & PO Deterministic Validator (`$0.004 / invoice`)**: [Apify Store](https://apify.com/snowy_divide_r1t/structured-invoice-line-validator) (`snowy_divide_r1t/structured-invoice-line-validator`)
+- **Actor 1 — Structured Invoice & PO Deterministic Validator v1.1 (`$0.004 / invoice`)**: [Apify Store](https://apify.com/snowy_divide_r1t/structured-invoice-line-validator) (`snowy_divide_r1t/structured-invoice-line-validator`)
 - **Actor 2 — RAG Table-Aware Markdown & HTML Chunker (`$0.002 / document`)**: [Apify Store](https://apify.com/snowy_divide_r1t/rag-table-aware-chunker) (`snowy_divide_r1t/rag-table-aware-chunker`)
+
+---
+
+## What's New in v1.1 (Accounting Safety Upgrade)
+
+Based on real-world n8n community feedback on the **"1 equation, 3 unknowns"** problem (`qty × unit_price = line_total`), Actor 1 and our n8n template now enforce:
+- **`autoCorrectPolicy: "single_field_only"` (default)**: Only authorizes automatic ERP writes (`safeToAutoWriteErp: true`) when fixing **one single field** uniquely reconciles the entire invoice. Multi-field or ambiguous mismatches automatically set `needsHumanReview: true`, `reviewReason: "ambiguous_multi_field_mismatch"`, and `safeToAutoWriteErp: false` without blindly overwriting ERP amounts.
+- **Dual Side-by-Side Audit Trail**: Every response preserves immutable `rawExtracted` alongside `normalizedInvoice` and `discrepancies[]`.
+- **Safe n8n Routing**: The n8n blueprint branches on `isValid === true || safeToAutoWriteErp === true` for ERP writes and routes everything else to a Human Review queue with both raw and normalized payloads.
 
 ---
 
@@ -12,7 +21,7 @@ Ready-to-import automation blueprints and MCP configurations for **zero-scraping
 
 | File | Platform | What It Solves |
 |---|---|---|
-| [`n8n-invoice-ocr-deterministic-audit.json`](./n8n-invoice-ocr-deterministic-audit.json) | **n8n** | Intercepts LLM / OCR invoice arithmetic hallucinations (`qty × unit_price`, tax drift, credit-note sign flips, VAT/EIN/TW GUI) before bad numbers enter Google Sheets or ERP. |
+| [`n8n-invoice-ocr-deterministic-audit.json`](./n8n-invoice-ocr-deterministic-audit.json) | **n8n (v1.1)** | Audits LLM/OCR invoices with BigInt math + safe single-field reconciliation. Only `isValid \|\| safeToAutoWriteErp` writes to Google Sheets/ERP; ambiguous errors route to Human Review with `rawExtracted` + `normalizedInvoice` side-by-side. |
 | [`n8n-rag-table-safe-chunking.json`](./n8n-rag-table-safe-chunking.json) | **n8n** | Splits Markdown and HTML documents for RAG without slicing tables mid-row, auto-repeating headers on oversized tables and injecting `H1 > H2 > H3` breadcrumbs. |
 | [`make-invoice-audit-and-mcp-config.json`](./make-invoice-audit-and-mcp-config.json) | **Make.com + Claude / Cursor MCP** | Make.com HTTP + Router scenario blueprint plus drop-in JSON configs for Claude Desktop and Cursor MCP Server. |
 

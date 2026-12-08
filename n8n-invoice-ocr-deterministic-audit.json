@@ -1,5 +1,5 @@
 {
-  "name": "AI Invoice OCR + Deterministic Math Audit Guardrail (Apify MCP)",
+  "name": "AI Invoice OCR + Deterministic Math Audit Guardrail v1.1 (Apify MCP)",
   "nodes": [
     {
       "parameters": {
@@ -42,7 +42,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [470, 300],
-      "notes": "Replace with any OCR / Claude / Mistral / Gemini extraction node. Output raw invoice JSON."
+      "notes": "Replace with any OCR / Claude / Mistral / Gemini extraction node. Outputs raw invoice JSON."
     },
     {
       "parameters": {
@@ -63,17 +63,17 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"invoice\": {{ $json.choices ? JSON.parse($json.choices[0].message.content) : $json }},\n  \"options\": {\n    \"toleranceMinorUnits\": 1,\n    \"strictTaxId\": true,\n    \"detectDuplicates\": true,\n    \"autoCorrectOutput\": true\n  }\n}",
+        "jsonBody": "={\n  \"autoCorrectPolicy\": \"single_field_only\",\n  \"invoice\": {{ $json.choices ? JSON.parse($json.choices[0].message.content) : $json }},\n  \"options\": {\n    \"autoCorrectPolicy\": \"single_field_only\",\n    \"toleranceMinorUnits\": 1,\n    \"strictTaxId\": true,\n    \"detectDuplicates\": true\n  }\n}",
         "options": {
           "timeout": 30000
         }
       },
       "id": "node-apify-validator",
-      "name": "Apify: Deterministic Invoice Audit ($0.004/inv)",
+      "name": "Apify: Deterministic Invoice Audit v1.1 ($0.004/inv)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [740, 300],
-      "notes": "Zero-scraping pure-compute BigInt validator. Store: https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
+      "notes": "v1.1 safe single-field reconciliation: only sets safeToAutoWriteErp=true when isValid OR fixing 1 single field uniquely reconciles the entire invoice. Preserves rawExtracted + normalizedInvoice + discrepancies[]. Store: https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
     },
     {
       "parameters": {
@@ -85,8 +85,8 @@
           },
           "conditions": [
             {
-              "id": "cond-hallucination",
-              "leftValue": "={{ $json.hallucinationDetected }}",
+              "id": "cond-is-valid",
+              "leftValue": "={{ $json.isValid }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -94,11 +94,11 @@
               }
             },
             {
-              "id": "cond-invalid",
-              "leftValue": "={{ $json.status }}",
-              "rightValue": "INVALID",
+              "id": "cond-safe-erp",
+              "leftValue": "={{ $json.safeToAutoWriteErp }}",
+              "rightValue": true,
               "operator": {
-                "type": "string",
+                "type": "boolean",
                 "operation": "equals"
               }
             }
@@ -107,27 +107,12 @@
         },
         "options": {}
       },
-      "id": "node-if-hallucination",
-      "name": "IF: Hallucination or Error Detected?",
+      "id": "node-if-safe-erp",
+      "name": "IF: Safe to Auto-Write ERP? (isValid || safeToAutoWriteErp)",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1010, 300]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"text\": \"🚨 Invoice Math Hallucination Caught: {{ $json.invoiceNumber || 'UNKNOWN' }} | Status: {{ $json.status }} | Score: {{ $json.confidenceScore }}/100 | Reported Total: {{ $json.auditTrail.grandTotal.reported }} vs Computed: {{ $json.auditTrail.grandTotal.computed }} {{ $json.currency }} (Delta: {{ $json.auditTrail.grandTotal.delta }})\"\n}",
-        "options": {}
-      },
-      "id": "node-slack-alert",
-      "name": "Slack: Alert Finance Team (Diff Details)",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1290, 190],
-      "notes": "Set SLACK_WEBHOOK_URL in n8n environment variables."
+      "position": [1020, 300],
+      "notes": "TRUE -> Only valid or uniquely single-field reconciled invoices enter ERP. FALSE -> All ambiguous multi-field mismatches route to Human Review with rawExtracted vs normalizedInvoice side-by-side."
     },
     {
       "parameters": {
@@ -153,17 +138,35 @@
             "subtotal": "={{ $json.normalizedInvoice.subtotal }}",
             "tax_amount": "={{ $json.normalizedInvoice.tax_amount }}",
             "total": "={{ $json.normalizedInvoice.total }}",
-            "audit_status": "={{ $json.status }}"
+            "audit_status": "={{ $json.status }}",
+            "auto_corrected_fields": "={{ JSON.stringify($json.autoCorrectedFields) }}",
+            "raw_extracted_json": "={{ JSON.stringify($json.rawExtracted) }}"
           }
         },
         "options": {}
       },
       "id": "node-gsheets-erp",
-      "name": "Google Sheets / ERP: Write Clean Invoice",
+      "name": "Google Sheets / ERP: Write Safe Invoice (+ Audit Trail)",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.4,
-      "position": [1290, 410],
-      "notes": "Auto-posts 100% deterministically verified normalizedInvoice JSON."
+      "position": [1320, 190],
+      "notes": "Auto-posts ONLY when isValid === true || safeToAutoWriteErp === true, while preserving rawExtracted JSON for accounting audit trail."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"text\": \"🚨 Human Review Required (ERP Write Blocked) | Invoice: {{ $json.invoiceNumber || 'UNKNOWN' }} | Reason: {{ $json.reviewReason }} | SafeToAutoWriteErp: {{ $json.safeToAutoWriteErp }} | Discrepancies: {{ JSON.stringify($json.discrepancies) }} | RawExtracted: {{ JSON.stringify($json.rawExtracted) }} | NormalizedSnapshot: {{ JSON.stringify($json.normalizedInvoice) }}\"\n}",
+        "options": {}
+      },
+      "id": "node-human-review-queue",
+      "name": "Human Review Queue: Side-by-Side Raw vs Normalized",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 410],
+      "notes": "Receives all ambiguous multi-field mismatches (needsHumanReview=true, safeToAutoWriteErp=false) with rawExtracted, normalizedInvoice, and discrepancies[] side-by-side. Never overwrites ERP blindly."
     }
   ],
   "connections": {
@@ -182,36 +185,36 @@
       "main": [
         [
           {
-            "node": "Apify: Deterministic Invoice Audit ($0.004/inv)",
+            "node": "Apify: Deterministic Invoice Audit v1.1 ($0.004/inv)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Apify: Deterministic Invoice Audit ($0.004/inv)": {
+    "Apify: Deterministic Invoice Audit v1.1 ($0.004/inv)": {
       "main": [
         [
           {
-            "node": "IF: Hallucination or Error Detected?",
+            "node": "IF: Safe to Auto-Write ERP? (isValid || safeToAutoWriteErp)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "IF: Hallucination or Error Detected?": {
+    "IF: Safe to Auto-Write ERP? (isValid || safeToAutoWriteErp)": {
       "main": [
         [
           {
-            "node": "Slack: Alert Finance Team (Diff Details)",
+            "node": "Google Sheets / ERP: Write Safe Invoice (+ Audit Trail)",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Google Sheets / ERP: Write Clean Invoice",
+            "node": "Human Review Queue: Side-by-Side Raw vs Normalized",
             "type": "main",
             "index": 0
           }
@@ -224,12 +227,14 @@
     "executionOrder": "v1"
   },
   "meta": {
+    "templateVersion": "1.1.0",
     "templateSource": "https://mcp.miaodui.workers.dev/",
     "apifyActor": "https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
   },
   "tags": [
     { "name": "finance-automation" },
     { "name": "apify-mcp" },
-    { "name": "deterministic-audit" }
+    { "name": "deterministic-audit" },
+    { "name": "human-in-the-loop" }
   ]
 }
