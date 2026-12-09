@@ -1,58 +1,159 @@
 {
-  "name": "Audit LLM-Extracted B2B Invoices with BigInt Math & Safe Human-in-the-Loop ERP Routing",
+  "name": "Enterprise B2B Invoice OCR, BigInt Math Audit & 3-Way ERP Guardrail (Gmail + Webhook)",
   "nodes": [
     {
       "parameters": {
-        "content": "## Overview & How It Works\n\n**Problem:** LLMs and OCR engines frequently hallucinate invoice math (`3 × $19.99 = $65.00`), drop negative credit-note signs, or trigger floating-point rounding drift. Worse, `qty × unit_price = line_total` is **1 equation with 3 unknowns**—blindly overwriting fields into an ERP is unsafe when multiple fields conflict.\n\n**Workflow Steps:**\n1. **Webhook Receiver** accepts raw invoice text/JSON (swap for Gmail or Google Drive PDF triggers).\n2. **Extract Raw Invoice JSON** parses unstructured text into invoice JSON.\n3. **Audit Invoice Math with BigInt (Apify v1.1)** runs 100% zero-scraping deterministic integer math (`autoCorrectPolicy: \"single_field_only\"`).\n4. **ERP Safety Gate (IF)** checks `isValid === true || safeToAutoWriteErp === true`:\n   - **TRUE** → Auto-writes verified `normalizedInvoice` + audit trail to Google Sheets / ERP.\n   - **FALSE** → Blocks ERP write (`needsHumanReview: true`) and routes side-by-side `rawExtracted` vs `normalizedInvoice` + `discrepancies[]` to Finance Review.",
-        "height": 330,
-        "width": 540,
+        "content": "## 1. Overview & Enterprise Architecture\n\n**Problem:** LLMs and OCR tools extract invoice text well, but routinely hallucinate arithmetic (`3 × $19.99 = $65.00`), drop credit-note negative signs, or introduce float drift. Because `qty × unit_price = line_total` is **1 equation with 3 unknowns**, blindly overwriting numbers into ERP is dangerous when multiple fields conflict.\n\n**17-Node Production Pipeline:**\n- **Dual Intake:** Monitors vendor invoice PDFs in Gmail *and* exposes an API/ERP Webhook for instant testing.\n- **AI Extraction + Schema Pre-Check:** Extracts structured JSON and strips markdown fences safely before auditing.\n- **Deterministic BigInt Audit (Apify v1.1):** Enforces `autoCorrectPolicy: \"single_field_only\"` with zero scraping and zero float drift.\n- **3-Way Switch Routing:** Separates `approved`, `needs_review` (ambiguous multi-field mismatch), and `extraction_error`—with an immutable accounting audit log and native `Error Trigger` alerting.",
+        "height": 310,
+        "width": 560,
         "color": 4
       },
-      "id": "sticky-overview-invoice",
-      "name": "Sticky Note: Overview",
+      "id": "sticky-1-overview",
+      "name": "Sticky Note: 1. Overview & Architecture",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [160, 40]
+      "position": [120, 40]
     },
     {
       "parameters": {
-        "content": "## Setup & Credentials (2 Minutes)\n\n1. **Get a Free Apify API Token:** Sign up at apify.com (Free Plan includes **$5–$10 free credits**, no credit card required—enough to audit 1,000+ invoices; Pay-Per-Event is **$0.004/invoice** afterward).\n2. **Create n8n Header Auth Credential:**\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_TOKEN`\n   - Select it in **Audit Invoice Math with BigInt (Apify v1.1)**.\n3. **Configure OCR & Destinations:** Attach your OpenAI/LLM Header Auth credential, pick your Google Sheet, and set your Slack/Ticketing webhook URL in the review node.\n\n**Sample Test Payload (Triggers Ambiguous 3-Unknowns Guardrail):**\n```json\n{\"invoice_number\":\"INV-2026-TEST\",\"vendor_name\":\"Acme Cloud\",\"issue_date\":\"2026-12-09\",\"currency\":\"USD\",\"tax_rate\":\"10%\",\"line_items\":[{\"description\":\"Compute Node\",\"quantity\":3,\"unit_price\":19.99,\"line_total\":65.00}],\"subtotal\":65.00,\"tax_amount\":6.50,\"total\":71.50}\n```\nTry free client-side sandbox first: https://mcp.miaodui.workers.dev/",
-        "height": 330,
-        "width": 580,
+        "content": "## 2. 2-Minute Credential Setup + Test Payload\n\n1. **Apify API Token (Free $5/mo, No Card):** Create a free Apify account (audits 1,000+ invoices free; `$0.004/inv` Pay-Per-Event afterward). Create an n8n **Header Auth** credential (`Authorization: Bearer YOUR_APIFY_TOKEN`) and attach it to **Apify: Deterministic BigInt Audit v1.1**.\n2. **OpenAI / LLM Credential:** Attach a **Header Auth** credential (`Authorization: Bearer YOUR_OPENAI_KEY`) to **OpenAI: Extract Structured Invoice JSON** (or swap for Claude/Mistral).\n3. **Gmail, Google Sheets & Slack:** Select your OAuth/API credentials and pick your ERP Sheet, Audit Log tab, Exception Queue tab, and Finance Slack channels.\n\n**Instant Webhook Test Payload (Triggers Ambiguous 3-Unknowns Escalation):**\n```json\n{\"invoice_number\":\"INV-2026-3UNKNOWNS\",\"vendor_name\":\"Acme Cloud\",\"issue_date\":\"2026-12-10\",\"currency\":\"USD\",\"tax_rate\":\"10%\",\"line_items\":[{\"description\":\"Compute Node\",\"quantity\":3,\"unit_price\":19.99,\"line_total\":65.00}],\"subtotal\":65.00,\"tax_amount\":6.50,\"total\":71.50}\n```\nFree browser sandbox: https://mcp.miaodui.workers.dev/",
+        "height": 310,
+        "width": 620,
         "color": 5
       },
-      "id": "sticky-setup-invoice",
-      "name": "Sticky Note: Setup & Credentials",
+      "id": "sticky-2-setup",
+      "name": "Sticky Note: 2. 2-Minute Credential Setup & Test Payload",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [730, 40]
+      "position": [720, 40]
     },
     {
       "parameters": {
-        "content": "## Accounting Safety Gate & Dual Audit Trail\n\n- **ERP Auto-Write Rule:** Only invoices with `isValid === true` OR uniquely single-field reconciled (`safeToAutoWriteErp === true`) enter the top ERP branch.\n- **Zero Silent Overwrites:** Multi-field or 3-unknown mismatches set `needsHumanReview: true`, `reviewReason: \"ambiguous_multi_field_mismatch\"`, and `safeToAutoWriteErp: false`, preserving both `rawExtracted` and `normalizedInvoice` side-by-side for human sign-off.",
-        "height": 175,
-        "width": 660,
+        "content": "## 3. Deterministic BigInt Guardrail & 3-Way Routing\n\n- **Route 1 (`approved`):** Only invoices with `isValid === true` OR uniquely single-field reconciled (`safeToAutoWriteErp === true`) enter ERP Accounts Payable, archive to the Immutable Audit Log, and send an AP confirmation to Slack.\n- **Route 2 (`needs_review`):** Multi-field or 3-unknown mismatches (`needsHumanReview: true`, `reviewReason: \"ambiguous_multi_field_mismatch\"`, `safeToAutoWriteErp: false`) **never overwrite ERP**—they log to the Finance Exception Queue and escalate to Slack with side-by-side `rawExtracted` vs `normalizedInvoice` + `discrepancies[]`.\n- **Route 3 (`extraction_error`):** Corrupt PDFs or unparseable OCR responses route directly to an OCR Failure Slack alert without crashing the pipeline.",
+        "height": 310,
+        "width": 560,
         "color": 6
       },
-      "id": "sticky-safety-gate",
-      "name": "Sticky Note: ERP Safety Gate",
+      "id": "sticky-3-routing",
+      "name": "Sticky Note: 3. Deterministic BigInt Guardrail & 3-Way Routing",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [1000, 740]
+      "position": [1380, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Immutable Audit Trail & Production Error Handling\n\n- **Accounting Controls:** Every auto-posted invoice writes an immutable compliance record capturing `auditId`, `intakeChannel`, `rawExtracted` (untouched LLM output), `normalizedInvoice`, and `autoCorrectedFields` so auditors can trace every cent.\n- **Zero Silent Pipeline Failures:** The native `Error Trigger: Workflow Failure` workflow on the right catches runtime outages (expired tokens, rate limits, Sheet schema changes) and dispatches immediate operational alerts to `#ops-alerts`.",
+        "height": 180,
+        "width": 720,
+        "color": 7
+      },
+      "id": "sticky-4-error",
+      "name": "Sticky Note: 4. Immutable Audit Trail & Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 980]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment filename:pdf (invoice OR receipt OR bill)"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "node-01-gmail-trigger",
+      "name": "Gmail Trigger: Incoming Vendor Invoice",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.1,
+      "position": [160, 460],
+      "notes": "Connect Gmail OAuth2 credential. Polls incoming vendor emails containing PDF invoice attachments."
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "id": "node-02-extract-pdf",
+      "name": "Extract PDF Invoice Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [430, 460],
+      "notes": "Extracts raw text from the attached PDF invoice before passing it to the structured LLM parser."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "norm-intake-channel",
+              "name": "intakeChannel",
+              "value": "={{ $json.body ? 'webhook_api' : 'gmail_pdf' }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-received-at",
+              "name": "receivedAt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-source-ref",
+              "name": "sourceRef",
+              "value": "={{ $json.subject || $json.body?.invoice_number || 'direct_intake' }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-raw-text",
+              "name": "rawInvoicePayload",
+              "value": "={{ $json.text ? $json.text : JSON.stringify($json.body || $json) }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-prestructured",
+              "name": "hasPreStructuredJson",
+              "value": "={{ Boolean($json.body && Array.isArray($json.body.line_items)) }}",
+              "type": "boolean"
+            },
+            {
+              "id": "norm-direct-json",
+              "name": "directInvoiceObject",
+              "value": "={{ $json.body && Array.isArray($json.body.line_items) ? $json.body : null }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-03-normalize-input",
+      "name": "Normalize Input Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [700, 560],
+      "notes": "Unifies Gmail PDF text and Webhook API/ERP payloads into a single canonical envelope."
     },
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "invoice-audit-webhook",
+        "path": "enterprise-invoice-audit",
         "responseMode": "lastNode",
         "options": {}
       },
-      "id": "node-webhook-trigger",
-      "name": "Webhook: Receive Invoice Payload",
+      "id": "node-04-webhook-intake",
+      "name": "Webhook: API / ERP Invoice Intake",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [200, 500],
-      "notes": "Accepts raw invoice JSON or OCR text via POST. Swap for Gmail Attachment or Google Drive PDF trigger in production."
+      "position": [430, 680],
+      "notes": "Instant API intake & 1-click test endpoint for ERP integrations or manual curl testing."
     },
     {
       "parameters": {
@@ -71,15 +172,29 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Extract invoice fields as strict JSON: invoice_number, vendor_name, vendor_tax_id, issue_date, due_date, currency, tax_rate, line_items[{description, quantity, unit_price, line_total}], subtotal, tax_amount, total.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify($json.body.rawInvoiceText || $json.body) }}\n    }\n  ]\n}",
-        "options": {}
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"temperature\": 0,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Extract B2B invoice data strictly as valid JSON with keys: invoice_number, vendor_name, vendor_tax_id, issue_date, due_date, currency, tax_rate, tax_inclusive, line_items[{description, quantity, unit_price, discount, line_total}], subtotal, tax_amount, total. Never alter or recalculate numbers from the source document.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify($json.rawInvoicePayload) }}\n    }\n  ]\n}",
+        "options": {
+          "timeout": 30000
+        }
       },
-      "id": "node-ai-ocr-extract",
-      "name": "Extract Raw Invoice JSON (LLM / OCR)",
+      "id": "node-05-openai-extract",
+      "name": "OpenAI: Extract Structured Invoice JSON",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [470, 500],
-      "notes": "Select an HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>), or replace with Claude / Mistral / Gemini OCR node."
+      "position": [960, 560],
+      "onError": "continueRegularOutput",
+      "notes": "Attach OpenAI HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>), or swap for Claude / Mistral OCR."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Clean markdown code fences, parse extracted invoice JSON safely, and run schema pre-check\nconst intake = $('Normalize Input Payload').first().json;\nconst llmResp = $input.first().json;\n\nlet parsedInvoice = null;\nlet preCheckError = null;\n\ntry {\n  if (intake.hasPreStructuredJson && intake.directInvoiceObject) {\n    parsedInvoice = intake.directInvoiceObject;\n  } else {\n    const rawContent = llmResp?.choices?.[0]?.message?.content ?? llmResp?.text ?? '';\n    if (!rawContent || typeof rawContent !== 'string') {\n      throw new Error(llmResp?.error?.message || 'Empty or error response from OCR/LLM extraction node');\n    }\n    const cleaned = rawContent\n      .trim()\n      .replace(/^```(?:json)?\\s*/i, '')\n      .replace(/\\s*```$/i, '')\n      .trim();\n    parsedInvoice = JSON.parse(cleaned);\n  }\n\n  if (!parsedInvoice || typeof parsedInvoice !== 'object' || Array.isArray(parsedInvoice)) {\n    throw new Error('Extracted payload is not a JSON object');\n  }\n  const lines = parsedInvoice.line_items || parsedInvoice.lineItems || parsedInvoice.items;\n  if (!Array.isArray(lines) || lines.length === 0) {\n    throw new Error('Missing non-empty line_items array after OCR extraction');\n  }\n} catch (err) {\n  preCheckError = err.message;\n}\n\nconst missingCoreFields = [];\nif (parsedInvoice) {\n  if (!parsedInvoice.invoice_number && !parsedInvoice.invoiceNumber) missingCoreFields.push('invoice_number');\n  if (!parsedInvoice.currency) missingCoreFields.push('currency');\n  if (!parsedInvoice.vendor_name && !parsedInvoice.vendorName) missingCoreFields.push('vendor_name');\n}\n\nreturn [{\n  json: {\n    intakeChannel: intake.intakeChannel,\n    receivedAt: intake.receivedAt,\n    sourceRef: intake.sourceRef,\n    preCheckPassed: !preCheckError,\n    preCheckError,\n    missingCoreFields,\n    extractedInvoice: parsedInvoice || { invoice_number: null, line_items: [] },\n  },\n}];"
+      },
+      "id": "node-06-code-precheck",
+      "name": "Code: Parse & Schema Pre-Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1220, 560],
+      "notes": "Strips JSON code fences, validates schema presence, and flags unparseable OCR outputs gracefully."
     },
     {
       "parameters": {
@@ -98,56 +213,113 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"autoCorrectPolicy\": \"single_field_only\",\n  \"invoice\": {{ $json.choices ? JSON.parse($json.choices[0].message.content) : $json }},\n  \"options\": {\n    \"autoCorrectPolicy\": \"single_field_only\",\n    \"toleranceMinorUnits\": 1,\n    \"strictTaxId\": true,\n    \"detectDuplicates\": true\n  }\n}",
+        "jsonBody": "={\n  \"autoCorrectPolicy\": \"single_field_only\",\n  \"invoice\": {{ JSON.stringify($json.extractedInvoice) }},\n  \"options\": {\n    \"autoCorrectPolicy\": \"single_field_only\",\n    \"toleranceMinorUnits\": 1,\n    \"strictTaxId\": true,\n    \"detectDuplicates\": true\n  }\n}",
         "options": {
           "timeout": 30000
         }
       },
-      "id": "node-apify-validator",
-      "name": "Audit Invoice Math with BigInt (Apify v1.1)",
+      "id": "node-07-apify-audit",
+      "name": "Apify: Deterministic BigInt Audit v1.1",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [750, 500],
-      "notes": "Select an HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping pure-compute Actor ($0.004/invoice): https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
+      "position": [1480, 560],
+      "onError": "continueRegularOutput",
+      "notes": "Attach Apify HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping BigInt auditor ($0.004/inv): https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
     },
     {
       "parameters": {
-        "conditions": {
-          "options": {
-            "caseSensitive": true,
-            "leftValue": "",
-            "typeValidation": "strict"
-          },
-          "conditions": [
+        "jsCode": "// Assemble immutable dual audit record (rawExtracted vs normalizedInvoice) and compute 3-way verdict\nconst pre = $('Code: Parse & Schema Pre-Check').first().json;\nconst rawAudit = $input.first().json;\nconst audit = Array.isArray(rawAudit) ? rawAudit[0] : rawAudit;\n\nconst auditId = `AUD-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;\nconst apiFailed = Boolean(audit?.error || !audit || typeof audit.status !== 'string');\nconst missingLinesError = Array.isArray(audit?.issues) && audit.issues.some((i) => i.code === 'MISSING_LINE_ITEMS' || i.code === 'INVALID_INPUT_OBJECT');\n\nlet verdict = 'needs_review';\nif (!pre.preCheckPassed || apiFailed || missingLinesError) {\n  verdict = 'extraction_error';\n} else if (audit.isValid === true || audit.safeToAutoWriteErp === true) {\n  verdict = 'approved';\n} else {\n  verdict = 'needs_review';\n}\n\nconst discrepancies = Array.isArray(audit?.discrepancies) ? audit.discrepancies : [];\nconst discrepancySummary = discrepancies.length > 0\n  ? discrepancies.map((d) => `• ${d.field} [${d.code}]: raw=${d.rawValue} vs expected=${d.suggestedValue} (delta=${d.delta ?? 'N/A'}, autoCorrected=${d.autoCorrected})`).join('\\n')\n  : (pre.preCheckError || audit?.error?.message || 'None');\n\nreturn [{\n  json: {\n    auditId,\n    verdict,\n    intakeChannel: pre.intakeChannel,\n    receivedAt: pre.receivedAt,\n    sourceRef: pre.sourceRef,\n    invoiceNumber: audit?.invoiceNumber || pre.extractedInvoice?.invoice_number || 'UNKNOWN',\n    status: audit?.status || 'EXTRACTION_ERROR',\n    isValid: Boolean(audit?.isValid),\n    safeToAutoWriteErp: Boolean(audit?.safeToAutoWriteErp),\n    needsHumanReview: verdict !== 'approved',\n    reviewReason: audit?.reviewReason || pre.preCheckError || (apiFailed ? 'apify_audit_call_failed' : null),\n    hallucinationDetected: Boolean(audit?.hallucinationDetected),\n    confidenceScore: audit?.confidenceScore ?? 0,\n    currency: audit?.currency || pre.extractedInvoice?.currency || 'UNKNOWN',\n    autoCorrectedFields: audit?.autoCorrectedFields || [],\n    discrepancyCount: discrepancies.length,\n    discrepancySummary,\n    discrepancies,\n    auditTrail: audit?.auditTrail || null,\n    rawExtracted: audit?.rawExtracted || pre.extractedInvoice,\n    normalizedInvoice: audit?.normalizedInvoice || null,\n  },\n}];"
+      },
+      "id": "node-08-build-audit",
+      "name": "Code: Build Dual Audit Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1740, 560],
+      "notes": "Builds immutable dual audit trail (rawExtracted + normalizedInvoice + discrepancySummary) and assigns verdict: approved | needs_review | extraction_error."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
             {
-              "id": "cond-is-valid",
-              "leftValue": "={{ $json.isValid }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-approved",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "approved",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved (Safe ERP)"
             },
             {
-              "id": "cond-safe-erp",
-              "leftValue": "={{ $json.safeToAutoWriteErp }}",
-              "rightValue": true,
-              "operator": {
-                "type": "boolean",
-                "operation": "equals"
-              }
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-needs-review",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "needs_review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Needs Human Review"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-extraction-error",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "extraction_error",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Extraction Error"
             }
-          ],
-          "combinator": "or"
+          ]
         },
         "options": {}
       },
-      "id": "node-if-safe-erp",
-      "name": "Check ERP Write Safety Gate",
-      "type": "n8n-nodes-base.if",
-      "typeVersion": 2,
-      "position": [1030, 500],
-      "notes": "TRUE only if isValid === true OR safeToAutoWriteErp === true. All ambiguous mismatches go to Human Review."
+      "id": "node-09-switch-verdict",
+      "name": "Switch: Route by Audit Verdict",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [2000, 560],
+      "notes": "3-way enterprise routing: Approved (ERP auto-post) vs Needs Human Review (Exception Queue) vs Extraction Error (OCR failure)."
     },
     {
       "parameters": {
@@ -159,159 +331,340 @@
         },
         "sheetName": {
           "__rl": true,
-          "value": "Verified_Invoices",
+          "value": "ERP_Accounts_Payable",
           "mode": "name"
         },
         "columns": {
           "mappingMode": "defineBelow",
           "value": {
+            "audit_id": "={{ $json.auditId }}",
             "invoice_number": "={{ $json.normalizedInvoice.invoice_number }}",
             "vendor_name": "={{ $json.normalizedInvoice.vendor_name }}",
             "vendor_tax_id": "={{ $json.normalizedInvoice.vendor_tax_id }}",
             "issue_date": "={{ $json.normalizedInvoice.issue_date }}",
+            "due_date": "={{ $json.normalizedInvoice.due_date }}",
             "currency": "={{ $json.normalizedInvoice.currency }}",
             "subtotal": "={{ $json.normalizedInvoice.subtotal }}",
             "tax_amount": "={{ $json.normalizedInvoice.tax_amount }}",
             "total": "={{ $json.normalizedInvoice.total }}",
-            "audit_status": "={{ $json.status }}",
-            "auto_corrected_fields": "={{ JSON.stringify($json.autoCorrectedFields) }}",
-            "raw_extracted_json": "={{ JSON.stringify($json.rawExtracted) }}"
+            "status": "={{ $json.status }}",
+            "auto_corrected_fields": "={{ JSON.stringify($json.autoCorrectedFields) }}"
           }
         },
         "options": {}
       },
-      "id": "node-gsheets-erp",
-      "name": "Append Verified Invoice to ERP Sheet",
+      "id": "node-10-sheets-erp",
+      "name": "Google Sheets: Append ERP Accounts Payable",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.4,
-      "position": [1340, 400],
-      "notes": "Connect your Google Sheets credential and select your destination spreadsheet. Preserves rawExtracted JSON alongside normalizedInvoice."
+      "position": [2290, 420],
+      "notes": "Connect Google Sheets OAuth2 credential and select your ERP ledger spreadsheet."
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
-            {
-              "id": "assign-review-status",
-              "name": "reviewStatus",
-              "value": "PENDING_HUMAN_REVIEW",
-              "type": "string"
-            },
-            {
-              "id": "assign-invoice-no",
-              "name": "invoiceNumber",
-              "value": "={{ $json.invoiceNumber || 'UNKNOWN' }}",
-              "type": "string"
-            },
-            {
-              "id": "assign-review-reason",
-              "name": "reviewReason",
-              "value": "={{ $json.reviewReason }}",
-              "type": "string"
-            },
-            {
-              "id": "assign-discrepancies",
-              "name": "discrepancies",
-              "value": "={{ $json.discrepancies }}",
-              "type": "array"
-            },
-            {
-              "id": "assign-raw-extracted",
-              "name": "rawExtracted",
-              "value": "={{ $json.rawExtracted }}",
-              "type": "object"
-            },
-            {
-              "id": "assign-normalized",
-              "name": "normalizedInvoice",
-              "value": "={{ $json.normalizedInvoice }}",
-              "type": "object"
-            }
-          ]
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Immutable_Audit_Log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "audit_id": "={{ $('Code: Build Dual Audit Record').item.json.auditId }}",
+            "received_at": "={{ $('Code: Build Dual Audit Record').item.json.receivedAt }}",
+            "intake_channel": "={{ $('Code: Build Dual Audit Record').item.json.intakeChannel }}",
+            "invoice_number": "={{ $('Code: Build Dual Audit Record').item.json.invoiceNumber }}",
+            "verdict": "={{ $('Code: Build Dual Audit Record').item.json.verdict }}",
+            "auto_corrected_fields": "={{ JSON.stringify($('Code: Build Dual Audit Record').item.json.autoCorrectedFields) }}",
+            "raw_extracted_json": "={{ JSON.stringify($('Code: Build Dual Audit Record').item.json.rawExtracted) }}",
+            "normalized_invoice_json": "={{ JSON.stringify($('Code: Build Dual Audit Record').item.json.normalizedInvoice) }}"
+          }
         },
         "options": {}
       },
-      "id": "node-format-review",
-      "name": "Format Human Review Audit Payload",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [1340, 600],
-      "notes": "Packages side-by-side rawExtracted, normalizedInvoice, and discrepancies[] for finance reviewers."
+      "id": "node-11-sheets-audit-log",
+      "name": "Google Sheets: Archive Immutable Audit Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [2560, 420],
+      "notes": "Archives immutable side-by-side rawExtracted vs normalizedInvoice JSON for SOX/accounting compliance."
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={\n  \"text\": \"Human Review Required (ERP Write Blocked) | Invoice: {{ $json.invoiceNumber }} | Reason: {{ $json.reviewReason }} | Discrepancies: {{ JSON.stringify($json.discrepancies) }}\",\n  \"rawExtracted\": {{ JSON.stringify($json.rawExtracted) }},\n  \"normalizedInvoice\": {{ JSON.stringify($json.normalizedInvoice) }}\n}",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:white_check_mark: *AP Invoice Auto-Posted to ERP*\n• *Audit ID:* `{{ $('Code: Build Dual Audit Record').item.json.auditId }}`\n• *Invoice:* `{{ $('Code: Build Dual Audit Record').item.json.invoiceNumber }}` ({{ $('Code: Build Dual Audit Record').item.json.normalizedInvoice.vendor_name }})\n• *Verified Total:* *{{ $('Code: Build Dual Audit Record').item.json.normalizedInvoice.total }} {{ $('Code: Build Dual Audit Record').item.json.currency }}*\n• *Single-Field Auto-Fixes:* `{{ JSON.stringify($('Code: Build Dual Audit Record').item.json.autoCorrectedFields) }}`\n• *Audit Trail:* Archived in `Immutable_Audit_Log`.",
+        "otherOptions": {}
+      },
+      "id": "node-12-slack-posted",
+      "name": "Slack: Notify AP Auto-Posted",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2830, 420],
+      "notes": "Connect Slack API credential and pick your #ap-automated-ledger channel."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Finance_Exception_Queue",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "audit_id": "={{ $json.auditId }}",
+            "received_at": "={{ $json.receivedAt }}",
+            "invoice_number": "={{ $json.invoiceNumber }}",
+            "review_reason": "={{ $json.reviewReason }}",
+            "needs_human_review": "={{ $json.needsHumanReview }}",
+            "safe_to_auto_write_erp": "={{ $json.safeToAutoWriteErp }}",
+            "discrepancy_summary": "={{ $json.discrepancySummary }}",
+            "raw_extracted_json": "={{ JSON.stringify($json.rawExtracted) }}",
+            "normalized_snapshot_json": "={{ JSON.stringify($json.normalizedInvoice) }}"
+          }
+        },
         "options": {}
       },
-      "id": "node-human-review-queue",
-      "name": "Send Alert to Finance Review Queue",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [1610, 600],
-      "notes": "Enter your Slack, Microsoft Teams, or internal ticketing webhook URL (or swap for the native Slack/Email node)."
+      "id": "node-13-sheets-exceptions",
+      "name": "Google Sheets: Log Finance Exception Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [2290, 620],
+      "notes": "Logs ambiguous multi-field mismatches with needsHumanReview=true and full side-by-side raw vs normalized payloads."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:rotating_light: *Human Review Required — ERP Auto-Write Blocked*\n• *Audit ID:* `{{ $('Code: Build Dual Audit Record').item.json.auditId }}`\n• *Invoice:* `{{ $('Code: Build Dual Audit Record').item.json.invoiceNumber }}` | *Reason:* `{{ $('Code: Build Dual Audit Record').item.json.reviewReason }}`\n• *Hallucination Flag:* `{{ $('Code: Build Dual Audit Record').item.json.hallucinationDetected }}` | *Safe for ERP:* `false`\n*Side-by-Side Discrepancies (Raw vs Expected):*\n```{{ $('Code: Build Dual Audit Record').item.json.discrepancySummary }}```\n*Raw Extracted Total:* `{{ $('Code: Build Dual Audit Record').item.json.rawExtracted?.total }}` | *Computed Total:* `{{ $('Code: Build Dual Audit Record').item.json.auditTrail?.grandTotal?.computed }} {{ $('Code: Build Dual Audit Record').item.json.currency }}`\nLogged to `Finance_Exception_Queue` for manual sign-off.",
+        "otherOptions": {}
+      },
+      "id": "node-14-slack-escalate",
+      "name": "Slack: Escalate Discrepancy to Finance",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2560, 620],
+      "notes": "Connect Slack API credential and select your #finance-exceptions channel."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:warning: *Invoice OCR / Extraction Failure*\n• *Audit ID:* `{{ $json.auditId }}`\n• *Intake Channel:* `{{ $json.intakeChannel }}` (`{{ $json.sourceRef }}`)\n• *Failure Reason:* `{{ $json.reviewReason }}`\nPlease inspect the original vendor PDF—document could not be parsed into valid invoice line items.",
+        "otherOptions": {}
+      },
+      "id": "node-15-slack-ocr-fail",
+      "name": "Slack: Alert OCR Extraction Failure",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2290, 820],
+      "notes": "Alerts finance ops when a vendor PDF is unreadable, image-only, or missing required line items."
+    },
+    {
+      "parameters": {},
+      "id": "node-16-error-trigger",
+      "name": "Error Trigger: Workflow Failure",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [940, 1020],
+      "notes": "Catches unexpected runtime errors across any node so AP pipelines never fail silently."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:x: *AP Pipeline Runtime Error*\n• *Workflow:* `{{ $json.workflow?.name || 'Invoice Audit Pipeline' }}`\n• *Failed Node:* `{{ $json.execution?.lastNodeExecuted || 'unknown' }}`\n• *Error Message:* `{{ $json.execution?.error?.message || 'Unknown error' }}`\n• *Execution ID:* `{{ $json.execution?.id || 'N/A' }}`",
+        "otherOptions": {}
+      },
+      "id": "node-17-slack-ops-error",
+      "name": "Slack: Ops Pipeline Error Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1220, 1020],
+      "notes": "Connect Slack API credential and select your #ops-alerts channel for runtime incident notifications."
     }
   ],
   "connections": {
-    "Webhook: Receive Invoice Payload": {
+    "Gmail Trigger: Incoming Vendor Invoice": {
       "main": [
         [
           {
-            "node": "Extract Raw Invoice JSON (LLM / OCR)",
+            "node": "Extract PDF Invoice Text",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Extract Raw Invoice JSON (LLM / OCR)": {
+    "Extract PDF Invoice Text": {
       "main": [
         [
           {
-            "node": "Audit Invoice Math with BigInt (Apify v1.1)",
+            "node": "Normalize Input Payload",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Audit Invoice Math with BigInt (Apify v1.1)": {
+    "Webhook: API / ERP Invoice Intake": {
       "main": [
         [
           {
-            "node": "Check ERP Write Safety Gate",
+            "node": "Normalize Input Payload",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Check ERP Write Safety Gate": {
+    "Normalize Input Payload": {
       "main": [
         [
           {
-            "node": "Append Verified Invoice to ERP Sheet",
+            "node": "OpenAI: Extract Structured Invoice JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Extract Structured Invoice JSON": {
+      "main": [
+        [
+          {
+            "node": "Code: Parse & Schema Pre-Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Parse & Schema Pre-Check": {
+      "main": [
+        [
+          {
+            "node": "Apify: Deterministic BigInt Audit v1.1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: Deterministic BigInt Audit v1.1": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Dual Audit Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Dual Audit Record": {
+      "main": [
+        [
+          {
+            "node": "Switch: Route by Audit Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Route by Audit Verdict": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Append ERP Accounts Payable",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Format Human Review Audit Payload",
+            "node": "Google Sheets: Log Finance Exception Queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack: Alert OCR Extraction Failure",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Format Human Review Audit Payload": {
+    "Google Sheets: Append ERP Accounts Payable": {
       "main": [
         [
           {
-            "node": "Send Alert to Finance Review Queue",
+            "node": "Google Sheets: Archive Immutable Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Archive Immutable Audit Log": {
+      "main": [
+        [
+          {
+            "node": "Slack: Notify AP Auto-Posted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Log Finance Exception Queue": {
+      "main": [
+        [
+          {
+            "node": "Slack: Escalate Discrepancy to Finance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger: Workflow Failure": {
+      "main": [
+        [
+          {
+            "node": "Slack: Ops Pipeline Error Alert",
             "type": "main",
             "index": 0
           }
@@ -324,12 +677,13 @@
     "executionOrder": "v1"
   },
   "meta": {
-    "templateVersion": "1.1.1",
+    "templateVersion": "2.0.0-enterprise",
     "templateSource": "https://mcp.miaodui.workers.dev/",
     "apifyActor": "https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
   },
   "tags": [
     { "name": "finance-automation" },
+    { "name": "accounts-payable" },
     { "name": "apify-mcp" },
     { "name": "deterministic-audit" },
     { "name": "human-in-the-loop" }
