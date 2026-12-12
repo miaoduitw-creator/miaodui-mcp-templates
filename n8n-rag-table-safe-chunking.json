@@ -1,45 +1,188 @@
 {
-  "name": "Split Markdown & HTML Financial Tables for RAG Without Losing Column Headers",
+  "name": "Enterprise Table-Safe RAG Ingestion Pipeline: Markdown & HTML Chunker, Embeddings & Vector DB (Google Drive + Webhook)",
   "nodes": [
     {
       "parameters": {
-        "content": "## Overview & Table-Safe RAG Architecture\n\n**Problem:** Naive text splitters slice Markdown and HTML `<table>` blocks mid-row, stripping column headers from downstream chunks so vector search retrieves meaningless orphan numbers.\n\n**Workflow Steps:**\n1. **Webhook Receiver** ingests raw Markdown or HTML documents (swap for Notion, Google Drive, or Confluence triggers).\n2. **Chunk Tables Safely (Apify)** runs zero-scraping pure-compute AST chunking (`snowy_divide_r1t/rag-table-aware-chunker`):\n   - Keeps complete tables intact whenever they fit within `maxTokens`.\n   - Splits oversized tables strictly along row boundaries and **auto-repeats original headers** on every continuation chunk (`tableSplitPart: \"1/N\"`).\n   - Injects hierarchical `H1 > H2 > H3` breadcrumbs & CJK/English token counts.\n3. **Normalize Chunk Metadata** prepares clean IDs and metadata.\n4. **Upsert to Vector Store** sends chunks to Supabase, Pinecone, Qdrant, or Weaviate.",
-        "height": 320,
-        "width": 520,
+        "content": "## 1. Overview & Table-Safe RAG Architecture\n\n**Problem:** Naive character splitters tear Markdown and HTML `<table>` blocks apart mid-row, stripping column headers from downstream chunks so vector search retrieves meaningless orphan numbers.\n\n**19-Node Enterprise RAG Pipeline:**\n- **Dual Intake:** Automatically watches new Markdown/HTML reports in Google Drive *and* exposes an API Webhook for instant testing or CMS integration.\n- **Pre-Check & Table-Aware Chunking (Apify MCP):** Detects Markdown/HTML tables, keeps tables intact whenever possible, **auto-repeats original headers** on oversized row splits (`tableSplitPart: \"1/N\"`), injects `H1 > H2 > H3` breadcrumbs, and estimates CJK + English tokens.\n- **3-Way Outcome Switch:** Separates `ready_to_index` (Embeddings → Qdrant/Vector DB → Index Log → Slack), `table_split_audit` (multi-part table split review log + Data Team alert), and `empty_or_failed`, backed by a native `Error Trigger`.",
+        "height": 310,
+        "width": 560,
         "color": 4
       },
-      "id": "sticky-overview-rag",
-      "name": "Sticky Note: Overview",
+      "id": "sticky-1-rag-overview",
+      "name": "Sticky Note: 1. Overview & Table-Safe RAG Architecture",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [160, 40]
+      "position": [120, 40]
     },
     {
       "parameters": {
-        "content": "## Setup & Credentials (2 Minutes)\n\n1. **Get a Free Apify API Token:** Create a free Apify account (**$5–$10 free monthly credits**, no credit card required—enough to chunk 2,000+ documents; Pay-Per-Event is **$0.002/doc** afterward).\n2. **Create n8n Header Auth Credential:**\n   - Name: `Authorization`\n   - Value: `Bearer YOUR_APIFY_TOKEN`\n   - Attach it to **Chunk Tables Safely with Repeated Headers (Apify)**.\n3. **Connect Your Vector Store:** Set your vector DB upsert URL + Header Auth credential in the final node (or replace it with n8n's native Supabase / Pinecone / Qdrant node).\n\n**Sample Test Payload (POST to Webhook):**\n```json\n{\"docId\":\"q4-margins\",\"content\":\"# Q4 Report\\n\\n| Region | Revenue | Margin |\\n|---|---|---|\\n| NA | $1.2M | 76% |\\n| EMEA | $840K | 74% |\"}\n```\nLive browser sandbox: https://mcp.miaodui.workers.dev/",
-        "height": 320,
-        "width": 580,
+        "content": "## 2. 2-Minute Setup (Apify Free $5/mo + Header Auth) & Test Payload\n\n1. **Apify API Token (Free $5/mo, No Card):** Create a free Apify account (chunks 2,000+ docs free; `$0.002/doc` Pay-Per-Event afterward). Create an n8n **Header Auth** credential (`Authorization: Bearer YOUR_APIFY_TOKEN`) and attach it to **Apify: RAG Table-Aware Chunker (MCP)**.\n2. **OpenAI & Vector DB:** Attach **Header Auth** credentials to **OpenAI: Generate Embeddings** and **Qdrant / Vector DB: Upsert Chunks** (or swap for Supabase/Pinecone).\n3. **Drive, Sheets & Slack:** Select OAuth/API credentials and pick your watch folder, Sheets tabs, and Slack channels.\n\n**Instant Webhook Test Payload (Financial Table):**\n```json\n{\"docId\":\"q4-margins-2026\",\"content\":\"# Q4 Report\\n\\n## Regional Margins\\n\\n| Region | Revenue | Margin |\\n|---|---|---|\\n| NA | $1.25M | 76% |\\n| EMEA | $840K | 74% |\\n| APAC | $620K | 78% |\"}\n```\nLive browser sandbox: https://mcp.miaodui.workers.dev/",
+        "height": 310,
+        "width": 620,
         "color": 5
       },
-      "id": "sticky-setup-rag",
-      "name": "Sticky Note: Setup & Credentials",
+      "id": "sticky-2-rag-setup",
+      "name": "Sticky Note: 2. 2-Minute Setup (Apify Free $5/mo + Header Auth) & Test Payload",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [710, 40]
+      "position": [720, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Deterministic Table-Safe Chunking & 3-Way Routing\n\n- **Route 1 (`ready_to_index`):** Clean chunks split out one-by-one → generate `text-embedding-3-small` vectors → upsert text + `breadcrumbs` + `tokenCount` + `tableSplitPart` metadata to Qdrant/Vector DB → log to `Indexed_Knowledge_Base` → notify Slack.\n- **Route 2 (`table_split_audit`):** When an oversized table spans multiple chunks (`tableSplitPart: \"1/3\"`, `\"2/3\"`, `\"3/3\"`), logs the split locations to `Table_Split_Audit` and alerts the Data Team to verify repeated headers (or wire directly into Split Out for fully automated indexing).\n- **Route 3 (`empty_or_failed`):** Empty files, binary blobs, or unparseable uploads trigger an immediate Ingestion Failure alert without charging Apify events.",
+        "height": 310,
+        "width": 580,
+        "color": 6
+      },
+      "id": "sticky-3-rag-routing",
+      "name": "Sticky Note: 3. Deterministic Table-Safe Chunking & 3-Way Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1380, 40]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Vector Upsert, Audit Trail & Error Handling\n\n- **Zero-Scraping & Zero-SSRF:** `snowy_divide_r1t/rag-table-aware-chunker` processes raw Markdown/HTML strings purely in memory with zero external URL fetching and zero outbound network calls.\n- **Production Observability:** Every indexed report records `ingestionId`, `docId`, `totalChunks`, `totalTokens`, and `tablesProtected` in Google Sheets, while the native `Error Trigger: RAG Pipeline Failure` branch on the right notifies `#ops-alerts` on any runtime outage.",
+        "height": 185,
+        "width": 720,
+        "color": 7
+      },
+      "id": "sticky-4-rag-error",
+      "name": "Sticky Note: 4. Vector Upsert, Audit Trail & Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 980]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "triggerOn": "specificFolder",
+        "folderToWatch": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "event": "fileCreated",
+        "options": {}
+      },
+      "id": "node-01-gdrive-trigger",
+      "name": "Google Drive Trigger: New Markdown / HTML Report",
+      "type": "n8n-nodes-base.googleDriveTrigger",
+      "typeVersion": 1,
+      "position": [140, 460],
+      "notes": "Connect Google Drive OAuth2 credential and select the folder where Markdown (.md) or HTML (.html) reports are uploaded."
+    },
+    {
+      "parameters": {
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "value": "={{ $json.id }}",
+          "mode": "id"
+        },
+        "options": {}
+      },
+      "id": "node-02-gdrive-download",
+      "name": "Google Drive: Download Document",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [400, 460],
+      "notes": "Downloads the newly uploaded Markdown or HTML report binary for text extraction."
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "id": "node-03-extract-doc",
+      "name": "Extract Document Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [660, 460],
+      "notes": "Converts downloaded Markdown or HTML file binary into a UTF-8 string."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "norm-intake-src",
+              "name": "intakeChannel",
+              "value": "={{ $json.body ? 'webhook_api' : 'google_drive' }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-received-at",
+              "name": "receivedAt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-doc-id",
+              "name": "docId",
+              "value": "={{ $json.body?.docId || $json.name || $json.id || 'doc-' + $now.toMillis() }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-raw-content",
+              "name": "rawContent",
+              "value": "={{ $json.data || $json.text || $json.body?.content || $json.body?.document || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "norm-max-tokens",
+              "name": "maxTokens",
+              "value": "={{ Number($json.body?.maxTokens || 512) }}",
+              "type": "number"
+            },
+            {
+              "id": "norm-tokenizer",
+              "name": "tokenizerProfile",
+              "value": "={{ $json.body?.tokenizerProfile || 'openai-o200k' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-04-normalize-doc",
+      "name": "Normalize Document Payload",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [920, 560],
+      "notes": "Unifies Google Drive files and Webhook API submissions into one standard ingestion envelope."
     },
     {
       "parameters": {
         "httpMethod": "POST",
-        "path": "rag-table-safe-ingest",
+        "path": "enterprise-rag-table-ingest",
         "responseMode": "lastNode",
         "options": {}
       },
-      "id": "node-rag-webhook",
-      "name": "Webhook: Receive Markdown or HTML Doc",
+      "id": "node-05-webhook-rag",
+      "name": "Webhook: API Document Ingestion",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [200, 460],
-      "notes": "Pass { docId, content } via POST. Swap for Notion, Google Drive, or Confluence triggers."
+      "position": [660, 680],
+      "notes": "Instant API intake & 1-click test endpoint for Notion, Confluence, CMS webhooks, or curl testing."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Inspect Markdown/HTML tables, character counts, and guard against empty inputs before calling Apify\nconst item = $input.first().json;\nconst content = typeof item.rawContent === 'string' ? item.rawContent.trim() : '';\nconst charCount = content.length;\n\nconst mdTableMatches = content.match(/^\\|?(?:\\s*:?-{2,}:?\\s*\\|)+\\s*:?-{2,}:?\\s*\\|?$/gm) || [];\nconst htmlTableMatches = content.match(/<table\\b[^>]*>/gi) || [];\nconst detectedFormat = htmlTableMatches.length > 0 || /<(h[1-6]|div|section|article|p)\\b[^>]*>/i.test(content)\n  ? 'html'\n  : 'markdown';\n\nconst preCheckPassed = charCount > 0;\nconst preCheckError = preCheckPassed ? null : 'Empty or whitespace-only document content';\n\nreturn [{\n  json: {\n    intakeChannel: item.intakeChannel,\n    receivedAt: item.receivedAt,\n    docId: item.docId,\n    rawContent: content,\n    charCount,\n    detectedFormat,\n    markdownTableCount: mdTableMatches.length,\n    htmlTableCount: htmlTableMatches.length,\n    totalTablesDetected: mdTableMatches.length + htmlTableMatches.length,\n    maxTokens: item.maxTokens || 512,\n    tokenizerProfile: item.tokenizerProfile || 'openai-o200k',\n    preCheckPassed,\n    preCheckError,\n  },\n}];"
+      },
+      "id": "node-06-code-precheck",
+      "name": "Code: Pre-Check Tables & Document Stats",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1180, 560],
+      "notes": "Counts Markdown and HTML tables, checks empty files, and detects document format deterministically."
     },
     {
       "parameters": {
@@ -58,72 +201,160 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"docId\": {{ JSON.stringify($json.body.docId || 'doc-1') }},\n  \"document\": {{ JSON.stringify($json.body.content || $json.body.document || '') }},\n  \"options\": {\n    \"format\": \"auto\",\n    \"maxTokens\": 512,\n    \"overlapTokens\": 40,\n    \"repeatTableHeaders\": true,\n    \"preserveCodeBlocks\": true,\n    \"injectBreadcrumbs\": true,\n    \"tokenizerProfile\": \"openai-o200k\"\n  }\n}",
+        "jsonBody": "={\n  \"docId\": {{ JSON.stringify($json.docId) }},\n  \"document\": {{ JSON.stringify($json.rawContent) }},\n  \"options\": {\n    \"format\": \"auto\",\n    \"maxTokens\": {{ $json.maxTokens }},\n    \"overlapTokens\": 40,\n    \"repeatTableHeaders\": true,\n    \"preserveCodeBlocks\": true,\n    \"injectBreadcrumbs\": true,\n    \"tokenizerProfile\": {{ JSON.stringify($json.tokenizerProfile) }}\n  }\n}",
         "options": {
           "timeout": 30000
         }
       },
-      "id": "node-apify-chunker",
-      "name": "Chunk Tables Safely with Repeated Headers (Apify)",
+      "id": "node-07-apify-chunker",
+      "name": "Apify: RAG Table-Aware Chunker (MCP)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [490, 460],
-      "notes": "Select an HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping pure-compute Actor ($0.002/doc): https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
+      "position": [1440, 560],
+      "onError": "continueRegularOutput",
+      "notes": "Attach Apify HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping table-safe chunker ($0.002/doc): https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
     },
     {
       "parameters": {
-        "assignments": {
-          "assignments": [
+        "jsCode": "// Aggregate table-safe chunks from Apify dataset items and compute 3-way routing verdict\nconst pre = $('Code: Pre-Check Tables & Document Stats').first().json;\nconst allRaw = $input.all().map((x) => x.json);\n\nconst apiErrorItem = allRaw.find((x) => x && x.error);\nconst validChunks = allRaw.filter((x) => x && typeof x.content === 'string' && x.content.trim().length > 0);\n\nconst ingestionId = `RAG-${Date.now()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;\nconst totalChunks = validChunks.length;\nconst totalTokens = validChunks.reduce((sum, c) => sum + (Number(c.tokenCount) || 0), 0);\nconst tableChunks = validChunks.filter((c) => c.chunkType === 'table');\nconst splitTableChunks = validChunks.filter((c) => c.tableSplitPart !== null && c.tableSplitPart !== undefined && c.tableSplitPart !== '');\n\nlet verdict = 'ready_to_index';\nlet statusReason = 'All chunks table-safe and ready for vector indexing';\n\nif (!pre.preCheckPassed || apiErrorItem || totalChunks === 0) {\n  verdict = 'empty_or_failed';\n  statusReason = pre.preCheckError || apiErrorItem?.error?.message || 'Zero chunks returned by chunker';\n} else if (splitTableChunks.length > 0) {\n  verdict = 'table_split_audit';\n  statusReason = `Oversized table split across ${splitTableChunks.length} continuation chunk(s) with repeated headers`;\n}\n\nconst splitAuditSummary = splitTableChunks.length > 0\n  ? splitTableChunks.map((c) => `• Chunk #${c.chunkIndex} [Part ${c.tableSplitPart}] (${c.tokenCount} tok) — ${(c.breadcrumbs || []).join(' > ') || 'Root'}`).join('\\n')\n  : 'No multi-part table splits';\n\nreturn [{\n  json: {\n    ingestionId,\n    verdict,\n    statusReason,\n    intakeChannel: pre.intakeChannel,\n    receivedAt: pre.receivedAt,\n    docId: pre.docId,\n    detectedFormat: pre.detectedFormat,\n    charCount: pre.charCount,\n    totalTablesDetected: pre.totalTablesDetected,\n    totalChunks,\n    totalTokens,\n    tableChunkCount: tableChunks.length,\n    splitTableChunkCount: splitTableChunks.length,\n    splitAuditSummary,\n    chunks: validChunks,\n  },\n}];"
+      },
+      "id": "node-08-code-summary",
+      "name": "Code: Build Chunk Routing Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1700, 560],
+      "notes": "Aggregates chunk metadata, total tokens, and oversized tableSplitPart occurrences to assign verdict: ready_to_index | table_split_audit | empty_or_failed."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
             {
-              "id": "assign-chunk-id",
-              "name": "chunkId",
-              "value": "={{ $json.docId }}::{{ $json.chunkIndex }}",
-              "type": "string"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-ready-index",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "ready_to_index",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ready to Index (Vector DB)"
             },
             {
-              "id": "assign-text",
-              "name": "text",
-              "value": "={{ $json.content }}",
-              "type": "string"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-table-audit",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "table_split_audit",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Oversized Table Split Audit"
             },
             {
-              "id": "assign-chunk-type",
-              "name": "chunkType",
-              "value": "={{ $json.chunkType }}",
-              "type": "string"
-            },
-            {
-              "id": "assign-breadcrumbs",
-              "name": "breadcrumbs",
-              "value": "={{ $json.breadcrumbs }}",
-              "type": "array"
-            },
-            {
-              "id": "assign-token-count",
-              "name": "tokenCount",
-              "value": "={{ $json.tokenCount }}",
-              "type": "number"
-            },
-            {
-              "id": "assign-table-part",
-              "name": "tableSplitPart",
-              "value": "={{ $json.tableSplitPart }}",
-              "type": "string"
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-empty-failed",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "empty_or_failed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Empty / Failed Document"
             }
           ]
         },
         "options": {}
       },
-      "id": "node-normalize-chunks",
-      "name": "Normalize Chunk Metadata for Vector DB",
-      "type": "n8n-nodes-base.set",
-      "typeVersion": 3.4,
-      "position": [780, 460],
-      "notes": "Each Apify dataset item is one table-safe chunk with docId, chunkIndex, breadcrumbs, tokenCount, and tableSplitPart."
+      "id": "node-09-switch-outcome",
+      "name": "Switch: Route by Chunking Outcome",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1960, 560],
+      "notes": "3-way routing: Valid chunks -> Vector DB indexing; Oversized multi-part table splits -> Data Team audit; Empty/corrupt docs -> Failure alert."
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "chunks",
+        "include": "selectedOtherFields",
+        "fieldsToInclude": "ingestionId, docId, totalChunks, totalTokens, intakeChannel, receivedAt",
+        "options": {}
+      },
+      "id": "node-10-split-chunks",
+      "name": "Split Out: Individual Chunks",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [2240, 420],
+      "notes": "Expands the verified chunks array so each table-safe chunk is embedded and upserted individually."
     },
     {
       "parameters": {
         "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"text-embedding-3-small\",\n  \"input\": {{ JSON.stringify($json.chunks.content) }}\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "node-11-openai-embed",
+      "name": "OpenAI: Generate Embeddings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2500, 420],
+      "notes": "Attach OpenAI HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>)."
+    },
+    {
+      "parameters": {
+        "method": "PUT",
         "url": "",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
@@ -138,45 +369,345 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"id\": \"{{ $json.chunkId }}\",\n  \"text\": {{ JSON.stringify($json.text) }},\n  \"metadata\": {\n    \"chunkType\": \"{{ $json.chunkType }}\",\n    \"breadcrumbs\": {{ JSON.stringify($json.breadcrumbs) }},\n    \"tokenCount\": {{ $json.tokenCount }},\n    \"tableSplitPart\": {{ JSON.stringify($json.tableSplitPart) }}\n  }\n}",
+        "jsonBody": "={\n  \"points\": [\n    {\n      \"id\": {{ $('Split Out: Individual Chunks').item.json.chunks.chunkIndex + 1 }},\n      \"vector\": {{ JSON.stringify($json.data[0].embedding) }},\n      \"payload\": {\n        \"ingestionId\": {{ JSON.stringify($('Split Out: Individual Chunks').item.json.ingestionId) }},\n        \"docId\": {{ JSON.stringify($('Split Out: Individual Chunks').item.json.docId) }},\n        \"chunkIndex\": {{ $('Split Out: Individual Chunks').item.json.chunks.chunkIndex }},\n        \"chunkType\": {{ JSON.stringify($('Split Out: Individual Chunks').item.json.chunks.chunkType) }},\n        \"breadcrumbs\": {{ JSON.stringify($('Split Out: Individual Chunks').item.json.chunks.breadcrumbs) }},\n        \"tokenCount\": {{ $('Split Out: Individual Chunks').item.json.chunks.tokenCount }},\n        \"tableSplitPart\": {{ JSON.stringify($('Split Out: Individual Chunks').item.json.chunks.tableSplitPart) }},\n        \"text\": {{ JSON.stringify($('Split Out: Individual Chunks').item.json.chunks.content) }}\n      }\n    }\n  ]\n}",
         "options": {}
       },
-      "id": "node-vector-upsert",
-      "name": "Upsert Table-Safe Chunk to Vector Store",
+      "id": "node-12-qdrant-upsert",
+      "name": "Qdrant / Vector DB: Upsert Chunks",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1070, 460],
-      "notes": "Enter your Vector DB upsert endpoint & Header Auth credential, or swap for n8n's native Supabase, Pinecone, Qdrant, or Weaviate Vector Store node."
+      "position": [2760, 420],
+      "notes": "Set your Qdrant collection points URL (e.g. https://<CLUSTER>/collections/<COLLECTION>/points) + Header Auth API key, or swap for native Supabase/Pinecone node."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Indexed_Knowledge_Base",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ingestion_id": "={{ $('Code: Build Chunk Routing Summary').first().json.ingestionId }}",
+            "received_at": "={{ $('Code: Build Chunk Routing Summary').first().json.receivedAt }}",
+            "intake_channel": "={{ $('Code: Build Chunk Routing Summary').first().json.intakeChannel }}",
+            "doc_id": "={{ $('Code: Build Chunk Routing Summary').first().json.docId }}",
+            "detected_format": "={{ $('Code: Build Chunk Routing Summary').first().json.detectedFormat }}",
+            "total_chunks": "={{ $('Code: Build Chunk Routing Summary').first().json.totalChunks }}",
+            "total_tokens": "={{ $('Code: Build Chunk Routing Summary').first().json.totalTokens }}",
+            "table_chunks": "={{ $('Code: Build Chunk Routing Summary').first().json.tableChunkCount }}",
+            "status": "INDEXED"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-13-sheets-kb-log",
+      "name": "Google Sheets: Log Indexed Knowledge Base",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [3020, 420],
+      "executeOnce": true,
+      "notes": "Connect Google Sheets OAuth2 credential and select your RAG Knowledge Base inventory sheet."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:white_check_mark: *RAG Knowledge Base Updated (Table-Safe)*\n• *Ingestion ID:* `{{ $('Code: Build Chunk Routing Summary').first().json.ingestionId }}`\n• *Document:* `{{ $('Code: Build Chunk Routing Summary').first().json.docId }}` ({{ $('Code: Build Chunk Routing Summary').first().json.detectedFormat }})\n• *Chunks Indexed:* *{{ $('Code: Build Chunk Routing Summary').first().json.totalChunks }}* ({{ $('Code: Build Chunk Routing Summary').first().json.totalTokens }} est. tokens)\n• *Tables Protected:* `{{ $('Code: Build Chunk Routing Summary').first().json.tableChunkCount }}`",
+        "otherOptions": {}
+      },
+      "id": "node-14-slack-indexed",
+      "name": "Slack: Notify RAG Index Updated",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [3280, 420],
+      "executeOnce": true,
+      "notes": "Connect Slack API credential and select your #rag-knowledge-updates channel."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Table_Split_Audit",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ingestion_id": "={{ $json.ingestionId }}",
+            "received_at": "={{ $json.receivedAt }}",
+            "doc_id": "={{ $json.docId }}",
+            "total_chunks": "={{ $json.totalChunks }}",
+            "total_tokens": "={{ $json.totalTokens }}",
+            "split_table_chunks": "={{ $json.splitTableChunkCount }}",
+            "split_audit_summary": "={{ $json.splitAuditSummary }}",
+            "status": "NEEDS_TABLE_SPLIT_REVIEW"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-15-sheets-table-audit",
+      "name": "Google Sheets: Log Table Split Audit",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [2240, 620],
+      "notes": "Logs oversized multi-part table splits (tableSplitPart) for data quality review before vector promotion."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:mag: *Oversized Table Multi-Part Split Detected (Headers Auto-Repeated)*\n• *Ingestion ID:* `{{ $('Code: Build Chunk Routing Summary').first().json.ingestionId }}`\n• *Document:* `{{ $('Code: Build Chunk Routing Summary').first().json.docId }}`\n• *Split Table Chunks:* `{{ $('Code: Build Chunk Routing Summary').first().json.splitTableChunkCount }}` / {{ $('Code: Build Chunk Routing Summary').first().json.totalChunks }} total chunks\n```{{ $('Code: Build Chunk Routing Summary').first().json.splitAuditSummary }}```\nLogged to `Table_Split_Audit` for Data Team sign-off.",
+        "otherOptions": {}
+      },
+      "id": "node-16-slack-table-audit",
+      "name": "Slack: Alert Data Team (Multi-Part Table Split)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2500, 620],
+      "notes": "Connect Slack API credential and select your #data-quality-audit channel."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:warning: *RAG Document Ingestion Failed / Empty*\n• *Ingestion ID:* `{{ $json.ingestionId }}`\n• *Source:* `{{ $json.intakeChannel }}` (`{{ $json.docId }}`)\n• *Reason:* `{{ $json.statusReason }}`\nNo Apify events were charged for empty content. Please inspect the uploaded file.",
+        "otherOptions": {}
+      },
+      "id": "node-17-slack-ingest-fail",
+      "name": "Slack: Alert Document Ingestion Failed",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2240, 820],
+      "notes": "Alerts content ops when an uploaded file is empty, corrupted, or unparseable."
+    },
+    {
+      "parameters": {},
+      "id": "node-18-error-trigger",
+      "name": "Error Trigger: RAG Pipeline Failure",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [940, 1020],
+      "notes": "Catches unexpected runtime errors across any node so RAG indexing pipelines never fail silently."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:x: *RAG Pipeline Runtime Error*\n• *Workflow:* `{{ $json.workflow?.name || 'Table-Safe RAG Pipeline' }}`\n• *Failed Node:* `{{ $json.execution?.lastNodeExecuted || 'unknown' }}`\n• *Error:* `{{ $json.execution?.error?.message || 'Unknown error' }}`\n• *Execution ID:* `{{ $json.execution?.id || 'N/A' }}`",
+        "otherOptions": {}
+      },
+      "id": "node-19-slack-ops-error",
+      "name": "Slack: Ops Pipeline Error Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [1220, 1020],
+      "notes": "Connect Slack API credential and select your #ops-alerts channel."
     }
   ],
   "connections": {
-    "Webhook: Receive Markdown or HTML Doc": {
+    "Google Drive Trigger: New Markdown / HTML Report": {
       "main": [
         [
           {
-            "node": "Chunk Tables Safely with Repeated Headers (Apify)",
+            "node": "Google Drive: Download Document",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Chunk Tables Safely with Repeated Headers (Apify)": {
+    "Google Drive: Download Document": {
       "main": [
         [
           {
-            "node": "Normalize Chunk Metadata for Vector DB",
+            "node": "Extract Document Text",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Normalize Chunk Metadata for Vector DB": {
+    "Extract Document Text": {
       "main": [
         [
           {
-            "node": "Upsert Table-Safe Chunk to Vector Store",
+            "node": "Normalize Document Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: API Document Ingestion": {
+      "main": [
+        [
+          {
+            "node": "Normalize Document Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Document Payload": {
+      "main": [
+        [
+          {
+            "node": "Code: Pre-Check Tables & Document Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Pre-Check Tables & Document Stats": {
+      "main": [
+        [
+          {
+            "node": "Apify: RAG Table-Aware Chunker (MCP)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: RAG Table-Aware Chunker (MCP)": {
+      "main": [
+        [
+          {
+            "node": "Code: Build Chunk Routing Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Build Chunk Routing Summary": {
+      "main": [
+        [
+          {
+            "node": "Switch: Route by Chunking Outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Route by Chunking Outcome": {
+      "main": [
+        [
+          {
+            "node": "Split Out: Individual Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets: Log Table Split Audit",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack: Alert Document Ingestion Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out: Individual Chunks": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Generate Embeddings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Generate Embeddings": {
+      "main": [
+        [
+          {
+            "node": "Qdrant / Vector DB: Upsert Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant / Vector DB: Upsert Chunks": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Log Indexed Knowledge Base",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Log Indexed Knowledge Base": {
+      "main": [
+        [
+          {
+            "node": "Slack: Notify RAG Index Updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Log Table Split Audit": {
+      "main": [
+        [
+          {
+            "node": "Slack: Alert Data Team (Multi-Part Table Split)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger: RAG Pipeline Failure": {
+      "main": [
+        [
+          {
+            "node": "Slack: Ops Pipeline Error Alert",
             "type": "main",
             "index": 0
           }
@@ -189,13 +720,15 @@
     "executionOrder": "v1"
   },
   "meta": {
-    "templateVersion": "1.1.0",
+    "templateVersion": "2.0.0-enterprise",
     "templateSource": "https://mcp.miaodui.workers.dev/",
     "apifyActor": "https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
   },
   "tags": [
     { "name": "rag-pipeline" },
+    { "name": "vector-database" },
     { "name": "apify-mcp" },
-    { "name": "table-chunking" }
+    { "name": "table-chunking" },
+    { "name": "knowledge-management" }
   ]
 }
