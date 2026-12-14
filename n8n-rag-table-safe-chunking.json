@@ -3,68 +3,99 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## 1. Closed-Loop Overview (Why Naive Splitters Break Financial RAG)\n\n**Problem:** Most RAG templates only do naive one-way ingestion (`Drive → recursive splitter → Vector DB`). When a financial report table gets sliced mid-row, column headers disappear, vector search returns orphan numbers, and chatbots hallucinate figures with zero citations.\n\n**Full Closed-Loop Financial RAG System (28 Production Nodes):**\n- **Track A (Deduplicated Table-Safe Ingestion):** Computes deterministic content fingerprints to skip unchanged files (saving embedding & API spend), preserves Markdown/HTML tables with auto-repeated headers (`tableSplitPart`), injects `H1 > H2 > H3` breadcrumbs, and indexes into Qdrant.\n- **Track B (Live Grounded Financial Chat Q&A):** Native Chat Trigger embeds questions, retrieves complete table chunks, enforces `[C#]` citations, and deterministically verifies every cited number against source tables.\n- **Track C (Production Guardrails):** Immutable KB/split audit logs + native `Error Trigger` Slack alerting.",
-        "height": 300,
-        "width": 600,
-        "color": 4
-      },
-      "id": "sticky-1-closedloop-overview",
-      "name": "Sticky Note: 1. Closed-Loop Overview (Why Naive Splitters Break Financial RAG)",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [120, 40]
-    },
-    {
-      "parameters": {
-        "content": "## 2. 2-Minute Setup (Apify Free $5/mo + Header Auth)\n\n1. **Apify API Token (Free $5/mo, No Card):** Create a free Apify account (chunks 2,000+ docs free; `$0.002/doc` Pay-Per-Event afterward). Create an n8n **Header Auth** credential (`Authorization: Bearer YOUR_APIFY_TOKEN`) and attach it to **Apify: RAG Table-Aware Chunker (MCP)**.\n2. **OpenAI & Qdrant Credentials:** Attach OpenAI **Header Auth** (`Authorization: Bearer YOUR_OPENAI_KEY`) to the embedding & Q&A nodes, and enter your Qdrant collection endpoints + API key credential.\n3. **Google Drive, Sheets & Slack:** Select OAuth/API credentials and pick your watch folder, Sheets tabs (`Knowledge_Base_Registry`, `Table_Split_Audit`), and Slack channels.\n\n**Quick Webhook Test Payload:**\n```json\n{\"docId\":\"q4-margins-2026\",\"content\":\"# Q4 Financial Report\\n\\n## Regional Margins\\n\\n| Region | Revenue | Margin |\\n|---|---|---|\\n| NA | $1.25M | 76% |\\n| EMEA | $840K | 74% |\"}\n```\nFree browser sandbox: https://mcp.miaodui.workers.dev/",
-        "height": 300,
-        "width": 640,
-        "color": 5
-      },
-      "id": "sticky-2-closedloop-setup",
-      "name": "Sticky Note: 2. 2-Minute Setup (Apify Free $5/mo + Header Auth)",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [760, 40]
-    },
-    {
-      "parameters": {
-        "content": "## 3. Track A: Hash Deduplication & Table-Safe Ingestion\n\n- **Cost-Saving Content Hash Cache:** `Code: Compute Content Fingerprint` hashes incoming content and compares it against `Knowledge_Base_Registry`. Unchanged documents immediately exit via `No-Op: Skip Duplicate Re-Indexing`—zero wasted Apify or OpenAI embedding charges.\n- **3-Way Outcome Switch:**\n  1. **`ready_to_index`:** Splits chunks → embeds via OpenAI → upserts vectors + `breadcrumbs` + `tableSplitPart` to Qdrant → upserts new content hash into `Knowledge_Base_Registry` → notifies Slack.\n  2. **`table_split_audit`:** Logs oversized multi-part table splits (with auto-repeated headers) to `Table_Split_Audit` and alerts the Data Team.\n  3. **`empty_or_failed`:** Alerts Content Ops without charging Apify events on empty inputs.",
-        "height": 300,
-        "width": 660,
-        "color": 6
-      },
-      "id": "sticky-3-track-a",
-      "name": "Sticky Note: 3. Track A: Hash Deduplication & Table-Safe Ingestion",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [1440, 40]
-    },
-    {
-      "parameters": {
-        "content": "## 4. Track B: Live Chat Q&A with Deterministic Citation & Numeric Grounding Check\n\nAsk financial questions directly via n8n's built-in **Chat Trigger** (`\"What was APAC Q4 margin vs EMEA?\"`): embeds the question → retrieves Top-K table-safe chunks (with full headers & `H1 > H2 > H3` breadcrumbs) from Qdrant → maps sources to `[C1]`, `[C2]`... → answers strictly from retrieved tables → runs **deterministic grounding verification** (`grounded: true/false`) checking that every `[C#]` citation is valid and every currency/percentage figure appears in the source table before replying.",
-        "height": 170,
-        "width": 1580,
-        "color": 3
-      },
-      "id": "sticky-4-track-b",
-      "name": "Sticky Note: 4. Track B: Live Chat Q&A with Citation Grounding Check",
-      "type": "n8n-nodes-base.stickyNote",
-      "typeVersion": 1,
-      "position": [120, 1020]
-    },
-    {
-      "parameters": {
-        "content": "## 5. Audit Logs & Production Error Handling\n\n- **Zero-Scraping & Zero-SSRF:** `snowy_divide_r1t/rag-table-aware-chunker` runs pure in-memory parsing over user-supplied Markdown/HTML payloads—zero external URLs, zero proxies, zero outbound calls.\n- **Always-On Observability:** Every indexed report stores its `contentHash`, `totalChunks`, and `totalTokens` in Google Sheets, while the native `Error Trigger: RAG Pipeline Failure` branch alerts `#ops-alerts` on any runtime outage.",
-        "height": 175,
-        "width": 720,
+        "content": "## 🎯 Who is this for?\nFinance teams, research analysts, and AI engineers building RAG over **financial reports, pricing tables, contracts, and Markdown/HTML specs** where naive text splitters slice tables mid-row and break numeric accuracy.\n\n## ⚙️ What this workflow does\n- **Track A (Steps 1–3):** Deduplicates incoming Google Drive or Webhook docs via a 64-bit content hash, splits Markdown/HTML tables safely with auto-repeated headers & `H1 > H2 > H3` breadcrumbs, embeds into Qdrant, and logs KB/audit trails.\n- **Track B (Live Chat Q&A):** Answers analyst questions via built-in Chat Trigger with `[C#]` citations and a deterministic numeric grounding check (`grounded: true/false`).\n- **Track C (Error Handling):** Alerts `#ops-alerts` in Slack on any runtime failure.\n\n## 🚀 Setup (2 Minutes)\n1. **Google Drive OAuth2:** Pick your watched reports folder (or use the Webhook intake).\n2. **Apify Header Auth (Free $5/mo, no card):** Create `Authorization: Bearer <APIFY_TOKEN>` (2,000+ docs free; `$0.002/doc` Pay-Per-Event afterward, 100% zero-scraping).\n3. **OpenAI Header Auth:** Attach `Authorization: Bearer <OPENAI_KEY>` to the 3 OpenAI nodes.\n4. **Qdrant Header Auth:** Set your collection points/search URLs and API key credential.\n5. **Google Sheets OAuth2 & Slack API:** Select `Knowledge_Base_Registry`, `Table_Split_Audit`, and your Slack alert channels.\n\n## 🧪 Quick Test Payload (POST to Webhook)\n```json\n{\n  \"docId\": \"q4-margins-2026\",\n  \"content\": \"# Q4 Report\\n\\n## Regional Margins\\n\\n| Region | Revenue | Margin |\\n|---|---|---|\\n| NA | $1.25M | 76% |\\n| EMEA | $840K | 74% |\"\n}\n```\nRun twice to verify hash deduplication skips re-indexing! Free browser sandbox: https://mcp.miaodui.workers.dev/",
+        "height": 920,
+        "width": 540,
         "color": 7
       },
-      "id": "sticky-5-error-handling",
-      "name": "Sticky Note: 5. Audit Logs & Production Error Handling",
+      "id": "sticky-hero-overview",
+      "name": "Sticky Note: Overview & Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
-      "position": [120, 1500]
+      "position": [
+        -580,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Dual Intake & Content-Hash Deduplication\n- Polls new Markdown/HTML reports from **Google Drive** or accepts API payloads via **Webhook**.\n- Computes a deterministic 64-bit `contentHash` and looks up `doc_id` in `Knowledge_Base_Registry`.\n- Unchanged files exit via **No-Op**—saving OpenAI embedding and Apify chunking spend.",
+        "height": 920,
+        "width": 1920,
+        "color": 5
+      },
+      "id": "sticky-step1-intake",
+      "name": "Sticky Note: Step 1 — Intake & Deduplication",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        40,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: Table-Safe Chunking (Apify MCP) & 3-Way Switch\n- Calls `snowy_divide_r1t/rag-table-aware-chunker` (zero-scraping, pure in-memory).\n- Protects tables intact, auto-repeats headers on oversized row splits (`tableSplitPart`), and injects `H1 > H2 > H3` breadcrumbs.\n- Routes into `Ready to Index`, `Table Split Audit`, or `Empty / Failed`.",
+        "height": 920,
+        "width": 920,
+        "color": 6
+      },
+      "id": "sticky-step2-chunking",
+      "name": "Sticky Note: Step 2 — Table-Safe Chunking & Switch",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2040,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Step 3: Vector DB Upsert, Hash Registry & Exception Alerts\n- **Top branch:** Splits chunks → OpenAI embeddings → Qdrant upsert (with breadcrumbs & table metadata) → upserts `content_hash` in Sheets → notifies Slack.\n- **Middle branch:** Logs oversized multi-part table splits to `Table_Split_Audit` and alerts the Data Team.\n- **Bottom branch:** Alerts Content Ops on empty/unparseable docs without charging Apify events.",
+        "height": 920,
+        "width": 1520,
+        "color": 4
+      },
+      "id": "sticky-step3-indexing",
+      "name": "Sticky Note: Step 3 — Vector Upsert & Audit Alerts",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3040,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Track B: Live Grounded Financial Chat Q&A & Citation Verification\n- Ask questions natively via **Chat Trigger** → embeds query → retrieves Top-K table-safe chunks (with full headers & breadcrumbs) from Qdrant.\n- Maps chunks to `[C1]..[Ck]` → answers strictly from tables (`temperature: 0`) → deterministically verifies citations and every currency/percentage figure (`grounded: true/false`).",
+        "height": 420,
+        "width": 1920,
+        "color": 3
+      },
+      "id": "sticky-trackb-chat",
+      "name": "Sticky Note: Track B — Live Chat Q&A & Grounding Check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        40,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Track C: Native Error Trigger & Ops Alerting\n- Catches unexpected runtime errors (expired tokens, API rate limits, Sheet schema drift) across both tracks.\n- Immediately dispatches workflow name, failed node, and execution ID to `#ops-alerts` in Slack.",
+        "height": 420,
+        "width": 920,
+        "color": 2
+      },
+      "id": "sticky-trackc-errors",
+      "name": "Sticky Note: Track C — Production Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2040,
+        1120
+      ]
     },
     {
       "parameters": {
@@ -88,7 +119,10 @@
       "name": "Google Drive Trigger: New Markdown / HTML Report",
       "type": "n8n-nodes-base.googleDriveTrigger",
       "typeVersion": 1,
-      "position": [140, 460],
+      "position": [
+        140,
+        360
+      ],
       "notes": "Connect Google Drive OAuth2 credential and select the watched folder for Markdown/HTML financial reports."
     },
     {
@@ -105,7 +139,10 @@
       "name": "Google Drive: Download Document",
       "type": "n8n-nodes-base.googleDrive",
       "typeVersion": 3,
-      "position": [400, 460],
+      "position": [
+        380,
+        360
+      ],
       "notes": "Downloads the uploaded Markdown or HTML report binary."
     },
     {
@@ -118,7 +155,10 @@
       "name": "Extract Document Text",
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1,
-      "position": [660, 460],
+      "position": [
+        620,
+        360
+      ],
       "notes": "Extracts UTF-8 Markdown or HTML text from the downloaded file binary."
     },
     {
@@ -169,7 +209,10 @@
       "name": "Normalize Document Payload",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
-      "position": [920, 560],
+      "position": [
+        880,
+        480
+      ],
       "notes": "Unifies Google Drive reports and Webhook API documents into a single canonical ingestion envelope."
     },
     {
@@ -183,7 +226,10 @@
       "name": "Webhook: API Document Ingestion",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
-      "position": [660, 680],
+      "position": [
+        620,
+        620
+      ],
       "notes": "Instant API intake & 1-click test endpoint for Notion, Confluence, ERP reports, or curl tests."
     },
     {
@@ -194,7 +240,10 @@
       "name": "Code: Compute Content Fingerprint & Table Pre-Check",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1180, 560],
+      "position": [
+        1120,
+        480
+      ],
       "notes": "Computes deterministic contentHash for deduplication and counts Markdown/HTML tables before calling Apify."
     },
     {
@@ -224,7 +273,10 @@
       "name": "Google Sheets: Lookup Existing Document Hash",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.4,
-      "position": [1440, 560],
+      "position": [
+        1360,
+        480
+      ],
       "alwaysOutputData": true,
       "onError": "continueRegularOutput",
       "notes": "Connect Google Sheets OAuth2 and point to Knowledge_Base_Registry to check whether this doc_id + content_hash was already indexed."
@@ -256,7 +308,10 @@
       "name": "IF: Document Changed or New?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
-      "position": [1700, 560],
+      "position": [
+        1600,
+        480
+      ],
       "notes": "TRUE -> New or updated document proceeds to Apify chunking. FALSE -> Duplicate content hash skips re-indexing to save embedding and Apify costs."
     },
     {
@@ -265,7 +320,10 @@
       "name": "No-Op: Skip Duplicate Re-Indexing",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [1960, 780],
+      "position": [
+        1680,
+        800
+      ],
       "notes": "Identical contentHash already indexed—exits cleanly with $0 Apify and $0 OpenAI embedding spend."
     },
     {
@@ -294,7 +352,10 @@
       "name": "Apify: RAG Table-Aware Chunker (MCP)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1960, 520],
+      "position": [
+        2140,
+        480
+      ],
       "onError": "continueRegularOutput",
       "notes": "Attach Apify HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping table-safe chunker ($0.002/doc): https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
     },
@@ -306,7 +367,10 @@
       "name": "Code: Build Chunk Routing Summary",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [2220, 520],
+      "position": [
+        2410,
+        480
+      ],
       "notes": "Computes token totals, table protection stats, and routes to ready_to_index | table_split_audit | empty_or_failed."
     },
     {
@@ -390,7 +454,10 @@
       "name": "Switch: Route by Chunking Outcome",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
-      "position": [2480, 520],
+      "position": [
+        2680,
+        480
+      ],
       "notes": "3-way ingestion switch: Ready to Index vs Oversized Multi-Part Table Audit vs Empty/Failed Document."
     },
     {
@@ -404,7 +471,10 @@
       "name": "Split Out: Individual Chunks",
       "type": "n8n-nodes-base.splitOut",
       "typeVersion": 1,
-      "position": [2760, 420],
+      "position": [
+        3140,
+        360
+      ],
       "notes": "Expands table-safe chunks array so each chunk is embedded and upserted to Qdrant."
     },
     {
@@ -433,7 +503,10 @@
       "name": "OpenAI: Generate Embeddings",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [3020, 420],
+      "position": [
+        3420,
+        360
+      ],
       "notes": "Attach OpenAI HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>)."
     },
     {
@@ -460,7 +533,10 @@
       "name": "Qdrant: Upsert Table-Safe Vectors",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [3280, 420],
+      "position": [
+        3700,
+        360
+      ],
       "notes": "Set your Qdrant collection points URL (e.g. https://<CLUSTER>/collections/<COLLECTION>/points) + Header Auth API key."
     },
     {
@@ -478,7 +554,9 @@
         },
         "columns": {
           "mappingMode": "defineBelow",
-          "matchingColumns": ["doc_id"],
+          "matchingColumns": [
+            "doc_id"
+          ],
           "value": {
             "doc_id": "={{ $('Code: Build Chunk Routing Summary').first().json.docId }}",
             "content_hash": "={{ $('Code: Build Chunk Routing Summary').first().json.contentHash }}",
@@ -498,7 +576,10 @@
       "name": "Google Sheets: Upsert Knowledge Base Registry (with Hash)",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.4,
-      "position": [3540, 420],
+      "position": [
+        3980,
+        360
+      ],
       "executeOnce": true,
       "notes": "Upserts doc_id + content_hash so subsequent runs skip unchanged documents automatically."
     },
@@ -517,7 +598,10 @@
       "name": "Slack: Notify RAG Index Updated",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [3800, 420],
+      "position": [
+        4260,
+        360
+      ],
       "executeOnce": true,
       "notes": "Connect Slack API credential and select your #rag-knowledge-updates channel."
     },
@@ -554,7 +638,10 @@
       "name": "Google Sheets: Log Multi-Part Table Split Audit",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.4,
-      "position": [2760, 640],
+      "position": [
+        3140,
+        600
+      ],
       "notes": "Logs oversized multi-part table splits (tableSplitPart) for data team quality verification."
     },
     {
@@ -572,7 +659,10 @@
       "name": "Slack: Alert Data Team (Multi-Part Table Split)",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [3020, 640],
+      "position": [
+        3460,
+        600
+      ],
       "notes": "Connect Slack API credential and select your #data-quality-audit channel."
     },
     {
@@ -590,7 +680,10 @@
       "name": "Slack: Alert Document Ingestion Failed",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [2760, 840],
+      "position": [
+        3140,
+        820
+      ],
       "notes": "Alerts Content Ops when an uploaded document is empty or unparseable."
     },
     {
@@ -601,7 +694,10 @@
       "name": "When chat message received",
       "type": "@n8n/n8n-nodes-langchain.chatTrigger",
       "typeVersion": 1.1,
-      "position": [140, 1260],
+      "position": [
+        140,
+        1340
+      ],
       "notes": "Track B entry point: interactive chat interface for financial analysts asking questions over indexed tables."
     },
     {
@@ -630,7 +726,10 @@
       "name": "OpenAI: Embed User Question",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [420, 1260],
+      "position": [
+        440,
+        1340
+      ],
       "notes": "Attach OpenAI HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>)."
     },
     {
@@ -659,7 +758,10 @@
       "name": "Qdrant: Retrieve Top-K Table-Safe Chunks",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [700, 1260],
+      "position": [
+        740,
+        1340
+      ],
       "notes": "Set your Qdrant search URL (e.g. https://<CLUSTER>/collections/<COLLECTION>/points/search) + Header Auth API key."
     },
     {
@@ -670,7 +772,10 @@
       "name": "Code: Assemble Grounded Context & Citation Map",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [980, 1260],
+      "position": [
+        1040,
+        1340
+      ],
       "notes": "Maps Top-K retrieved table chunks to deterministic [C1]..[Ck] citation slots with section breadcrumbs."
     },
     {
@@ -699,7 +804,10 @@
       "name": "OpenAI: Grounded Financial Q&A",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1260, 1260],
+      "position": [
+        1340,
+        1340
+      ],
       "notes": "Attach OpenAI HTTP Header Auth credential. Forces temperature=0 strict table-grounded answers with [C#] citations."
     },
     {
@@ -710,7 +818,10 @@
       "name": "Code: Verify Citation & Numeric Grounding",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1540, 1260],
+      "position": [
+        1640,
+        1340
+      ],
       "notes": "Deterministically validates [C#] citation IDs and checks that every currency/percentage figure in the answer exists in retrieved table chunks before responding to Chat Trigger."
     },
     {
@@ -719,7 +830,10 @@
       "name": "Error Trigger: RAG Pipeline Failure",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
-      "position": [920, 1540],
+      "position": [
+        2180,
+        1340
+      ],
       "notes": "Track C: catches unexpected runtime errors across ingestion or Q&A nodes."
     },
     {
@@ -737,7 +851,10 @@
       "name": "Slack: Ops Pipeline Error Alert",
       "type": "n8n-nodes-base.slack",
       "typeVersion": 2.2,
-      "position": [1200, 1540],
+      "position": [
+        2560,
+        1340
+      ],
       "notes": "Connect Slack API credential and select your #ops-alerts channel."
     }
   ],
@@ -1011,15 +1128,25 @@
     "executionOrder": "v1"
   },
   "meta": {
-    "templateVersion": "3.0.0-closed-loop-enterprise",
+    "templateVersion": "3.1.0-closed-loop-annotated",
     "templateSource": "https://mcp.miaodui.workers.dev/",
     "apifyActor": "https://apify.com/snowy_divide_r1t/rag-table-aware-chunker"
   },
   "tags": [
-    { "name": "rag-pipeline" },
-    { "name": "financial-rag" },
-    { "name": "vector-database" },
-    { "name": "apify-mcp" },
-    { "name": "citation-verification" }
+    {
+      "name": "rag-pipeline"
+    },
+    {
+      "name": "financial-rag"
+    },
+    {
+      "name": "vector-database"
+    },
+    {
+      "name": "apify-mcp"
+    },
+    {
+      "name": "citation-verification"
+    }
   ]
 }
