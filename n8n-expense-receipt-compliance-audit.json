@@ -1,0 +1,900 @@
+{
+  "name": "Automated Employee Expense & Receipt Policy Auditor: Anti-Duplicate Guard, BigInt Math Audit & 3-Way Payout Routing",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 🎯 Who is this for?\nFinance controllers, HR/payroll ops, and RevOps teams automating **employee expense reimbursements** who need to stop duplicate receipt claims, catch OCR math errors (subtotal/tax/tip/currency drift), and enforce spending caps before payroll payout.\n\n## ⚙️ What this workflow does\n- **Step 1 (Dual Intake):** Captures employee receipts from an Expense Gmail inbox (PDF attachments) *or* a Webhook/Slack form upload.\n- **Step 2 (AI Extraction & Anti-Duplicate Guard):** Parses receipt JSON, computes a deterministic 64-bit `receiptFingerprint` (`date + merchant + total + employee`), checks `Expense_Audit_Log` to block duplicate claims immediately, and flags policy cap (`>$250`) or restricted categories.\n- **Step 3 (Deterministic BigInt Receipt Audit):** Calls `snowy_divide_r1t/structured-invoice-line-validator` (`autoCorrectPolicy: \"single_field_only\"`) to verify receipt line math, taxes, and currencies with zero float drift.\n- **Step 4 (3-Way Verdict Routing):** Routes to Payroll Auto-Approve (`≤$250` & math verified), Manager Approval Queue (over cap, side-by-side raw vs normalized), or Finance Compliance Exception.\n- **Step 5 (Ops Alerting):** Native `Error Trigger` alerts `#ops-alerts` on runtime outages.\n\n## 🚀 Setup (2 Minutes)\n1. **Apify Header Auth (Free $5/mo, no card):** Create `Authorization: Bearer <APIFY_TOKEN>` (1,000+ receipts free; `$0.004/receipt` Pay-Per-Event afterward, 100% zero-scraping).\n2. **OpenAI Header Auth:** Attach `Authorization: Bearer <OPENAI_KEY>` to **OpenAI: Extract Structured Receipt JSON**.\n3. **Gmail, Google Sheets & Slack:** Select OAuth/API credentials and connect tabs (`Payroll_Reimbursement_Queue`, `Immutable_Expense_Audit_Log`, `Manager_Approval_Queue`, `Compliance_Exceptions`) plus your Slack channels.\n\n## 🧪 Quick Test Payload (POST to Webhook)\n```json\n{\"employee_email\":\"alex@company.example\",\"category\":\"client_meal\",\"receipt_text\":\"Bistro Verde 2026-12-15 | 2x Lunch Set $32.50 = $65.00 | Coffee $8.00 | Tax 10% $7.30 | Total $80.30 USD\"}\n```\nFree browser sandbox: https://mcp.miaodui.workers.dev/",
+        "height": 920,
+        "width": 540,
+        "color": 7
+      },
+      "id": "sticky-hero-overview",
+      "name": "Sticky Note: Overview & Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-580, 120]
+    },
+    {
+      "parameters": {
+        "content": "### Step 1: Dual Employee Receipt Intake (Gmail + Webhook)\n- Monitors dedicated **Expense Inbox** emails with PDF receipt attachments.\n- Also exposes a **Webhook** endpoint for Slack shortcuts, mobile forms, or 1-click testing.\n- Unifies both sources into a single canonical expense claim envelope.",
+        "height": 920,
+        "width": 1080,
+        "color": 5
+      },
+      "id": "sticky-step1-intake",
+      "name": "Sticky Note: Step 1 — Dual Employee Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [40, 120]
+    },
+    {
+      "parameters": {
+        "content": "### Step 2: AI Receipt Extraction & Duplicate Reimbursement Guard\n- Extracts structured line items, taxes, tips, and currency with `gpt-4o-mini` (`temperature: 0`).\n- Computes a deterministic 64-bit `receiptFingerprint` and checks `Immutable_Expense_Audit_Log`.\n- Duplicate claims are blocked instantly in Slack before incurring Apify or payroll costs.",
+        "height": 920,
+        "width": 1220,
+        "color": 3
+      },
+      "id": "sticky-step2-dedup",
+      "name": "Sticky Note: Step 2 — Extraction & Anti-Duplicate Guard",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [1200, 120]
+    },
+    {
+      "parameters": {
+        "content": "### Step 3: Deterministic BigInt Receipt Math Audit & 3-Way Verdict\n- Calls `snowy_divide_r1t/structured-invoice-line-validator` (`single_field_only`)—zero scraping, zero SSRF.\n- Verifies `qty × unit_price`, tax/tip math, and currency precision with exact integer math.\n- Evaluates combined Policy + Math verdict: `auto_approve`, `manager_approval`, or `math_or_policy_violation`.",
+        "height": 920,
+        "width": 960,
+        "color": 6
+      },
+      "id": "sticky-step3-audit",
+      "name": "Sticky Note: Step 3 — BigInt Math Audit & Verdict",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [2500, 120]
+    },
+    {
+      "parameters": {
+        "content": "### Step 4: 3-Way Payroll Payout, Manager Sign-Off & Finance Escalation\n- **Top (`auto_approve`):** Compliant receipts ≤ `$250` with verified math post to Payroll Queue, archive to Immutable Audit Log, and notify employee.\n- **Middle (`manager_approval`):** Valid receipts over `$250` cap log to Manager Queue and request Slack sign-off with raw vs normalized amounts.\n- **Bottom (`math_or_policy_violation`):** Ambiguous OCR math errors or restricted categories escalate to Finance Audit.",
+        "height": 920,
+        "width": 1080,
+        "color": 4
+      },
+      "id": "sticky-step4-routing",
+      "name": "Sticky Note: Step 4 — 3-Way Payout & Exception Routing",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [3540, 120]
+    },
+    {
+      "parameters": {
+        "content": "### Step 5: Native Production Error Handling\n- Catches unexpected runtime failures (expired OAuth tokens, rate limits, Sheet schema drift) across the entire expense pipeline.\n- Dispatches immediate workflow name, failed node, and execution ID alerts to `#ops-alerts` in Slack.",
+        "height": 420,
+        "width": 1080,
+        "color": 2
+      },
+      "id": "sticky-step5-errors",
+      "name": "Sticky Note: Step 5 — Production Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [40, 1120]
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "simple": false,
+        "filters": {
+          "q": "has:attachment (receipt OR expense OR reimbursement)"
+        },
+        "options": {
+          "downloadAttachments": true
+        }
+      },
+      "id": "node-01-gmail-expense",
+      "name": "Gmail Trigger: Expense Inbox",
+      "type": "n8n-nodes-base.gmailTrigger",
+      "typeVersion": 1.1,
+      "position": [140, 360],
+      "notes": "Connect Gmail OAuth2 credential to monitor your dedicated employee expenses inbox."
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "attachment_0",
+        "options": {}
+      },
+      "id": "node-02-extract-email-pdf",
+      "name": "Extract Email Attachment Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [440, 360],
+      "notes": "Extracts text from emailed PDF receipt attachments."
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "employee-expense-receipt-submit",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "node-03-webhook-receipt",
+      "name": "Webhook: Employee Receipt Submission",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [140, 660],
+      "notes": "Accepts employee receipt submissions from Slack modals, internal portals, or curl tests."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize uploaded PDF binary text or direct JSON/text receipt from Webhook intake\nconst item = $input.first();\nconst body = item.json?.body || item.json || {};\nconst receiptText = body.receipt_text || body.text || (typeof body === 'string' ? body : JSON.stringify(body));\n\nreturn [{\n  json: {\n    intakeChannel: 'webhook_portal',\n    employeeEmail: body.employee_email || body.employeeEmail || 'employee@company.example',\n    declaredCategory: String(body.category || 'general_expense').toLowerCase(),\n    policyCapUsd: Number(body.policy_cap_usd || 250),\n    rawReceiptText: String(receiptText),\n    directReceiptJson: Array.isArray(body.line_items) ? body : null,\n  },\n}];"
+      },
+      "id": "node-04-extract-upload",
+      "name": "Extract Uploaded Receipt Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 660],
+      "notes": "Normalizes text or pre-structured JSON received from the employee submission webhook."
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "exp-channel",
+              "name": "intakeChannel",
+              "value": "={{ $json.intakeChannel || 'gmail_expense_inbox' }}",
+              "type": "string"
+            },
+            {
+              "id": "exp-received",
+              "name": "receivedAt",
+              "value": "={{ $now.toISO() }}",
+              "type": "string"
+            },
+            {
+              "id": "exp-employee",
+              "name": "employeeEmail",
+              "value": "={{ $json.employeeEmail || $json.from?.value?.[0]?.address || 'unknown@company.example' }}",
+              "type": "string"
+            },
+            {
+              "id": "exp-category",
+              "name": "declaredCategory",
+              "value": "={{ $json.declaredCategory || 'travel_and_meals' }}",
+              "type": "string"
+            },
+            {
+              "id": "exp-cap",
+              "name": "policyCapUsd",
+              "value": "={{ Number($json.policyCapUsd || 250) }}",
+              "type": "number"
+            },
+            {
+              "id": "exp-text",
+              "name": "rawReceiptText",
+              "value": "={{ $json.rawReceiptText || $json.text || '' }}",
+              "type": "string"
+            },
+            {
+              "id": "exp-direct-json",
+              "name": "directReceiptJson",
+              "value": "={{ $json.directReceiptJson || null }}",
+              "type": "object"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-05-normalize-claim",
+      "name": "Normalize Expense Claim",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [840, 500],
+      "notes": "Merges Gmail and Webhook expense submissions into a single standardized claim schema."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"model\": \"gpt-4o-mini\",\n  \"temperature\": 0,\n  \"response_format\": { \"type\": \"json_object\" },\n  \"messages\": [\n    {\n      \"role\": \"system\",\n      \"content\": \"Extract employee receipt fields strictly as JSON: invoice_number (receipt ID or fallback), vendor_name (merchant), issue_date (YYYY-MM-DD), currency (ISO-4217), category (travel, lodging, client_meal, software, office_supplies, alcohol, personal, other), tax_rate, line_items[{description, quantity, unit_price, line_total}], subtotal, tax_amount, total. Never fix or alter numbers from the source receipt.\"\n    },\n    {\n      \"role\": \"user\",\n      \"content\": {{ JSON.stringify($json.rawReceiptText) }}\n    }\n  ]\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "node-06-openai-receipt",
+      "name": "OpenAI: Extract Structured Receipt JSON",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1300, 500],
+      "onError": "continueRegularOutput",
+      "notes": "Attach OpenAI HTTP Header Auth credential (Authorization: Bearer <OPENAI_KEY>), or swap for Claude/Mistral OCR."
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse receipt JSON, compute anti-duplicate 64-bit fingerprint, and check company expense policy rules\nconst claim = $('Normalize Expense Claim').first().json;\nconst llmResp = $input.first().json;\n\nlet receipt = null;\nlet parseError = null;\ntry {\n  if (claim.directReceiptJson) {\n    receipt = claim.directReceiptJson;\n  } else {\n    const raw = llmResp?.choices?.[0]?.message?.content || '';\n    if (!raw) throw new Error(llmResp?.error?.message || 'Empty response from receipt extraction model');\n    const cleaned = raw.trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/i, '').trim();\n    receipt = JSON.parse(cleaned);\n  }\n  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt)) {\n    throw new Error('Extracted receipt is not a JSON object');\n  }\n} catch (err) {\n  parseError = err.message;\n}\n\nconst merchant = String(receipt?.vendor_name || receipt?.merchant || 'UNKNOWN_MERCHANT').trim().toLowerCase();\nconst receiptDate = String(receipt?.issue_date || receipt?.date || 'UNKNOWN_DATE').trim();\nconst rawTotalNum = Number(String(receipt?.total ?? 0).replace(/[^0-9.-]/g, '')) || 0;\nconst currency = String(receipt?.currency || 'USD').trim().toUpperCase();\nconst category = String(receipt?.category || claim.declaredCategory || 'other').trim().toLowerCase();\n\n// Deterministic 64-bit FNV-1a anti-duplicate fingerprint (date + merchant + total + employee)\nconst fpSeed = `${receiptDate}|${merchant}|${rawTotalNum.toFixed(2)}|${currency}|${claim.employeeEmail.toLowerCase()}`;\nlet h1 = 0x811c9dc5;\nlet h2 = 0x811c9dc5;\nfor (let i = 0; i < fpSeed.length; i += 1) {\n  const ch = fpSeed.charCodeAt(i);\n  h1 ^= ch;\n  h1 = Math.imul(h1, 0x01000193);\n  h2 ^= (ch ^ (i & 0xff));\n  h2 = Math.imul(h2, 0x01000193);\n}\nconst receiptFingerprint = `RCP-${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;\n\nconst restrictedCategories = ['alcohol', 'gambling', 'personal', 'tobacco'];\nconst policyViolations = [];\nif (parseError) policyViolations.push(`parse_error:${parseError}`);\nif (restrictedCategories.includes(category)) policyViolations.push(`restricted_category:${category}`);\nif (rawTotalNum <= 0) policyViolations.push('non_positive_total');\n\nconst overAutoApproveCap = rawTotalNum > (Number(claim.policyCapUsd) || 250);\n\nconst invoicePayload = receipt ? {\n  ...receipt,\n  invoice_number: receipt.invoice_number || receiptFingerprint,\n  vendor_name: receipt.vendor_name || receipt.merchant || 'Unknown Merchant',\n  currency,\n} : { invoice_number: receiptFingerprint, line_items: [] };\n\nreturn [{\n  json: {\n    claimId: `EXP-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`,\n    intakeChannel: claim.intakeChannel,\n    receivedAt: claim.receivedAt,\n    employeeEmail: claim.employeeEmail,\n    category,\n    policyCapUsd: Number(claim.policyCapUsd) || 250,\n    overAutoApproveCap,\n    policyViolations,\n    receiptFingerprint,\n    rawTotalNum,\n    currency,\n    parseError,\n    invoicePayload,\n  },\n}];"
+      },
+      "id": "node-07-code-fingerprint",
+      "name": "Code: Compute Receipt Fingerprint & Policy Pre-Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1580, 500],
+      "notes": "Computes anti-duplicate fingerprint (date+merchant+total+employee) and checks $250 cap + restricted expense categories."
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Immutable_Expense_Audit_Log",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "receipt_fingerprint",
+              "lookupValue": "={{ $json.receiptFingerprint }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-08-sheets-dedup",
+      "name": "Google Sheets: Check Duplicate Reimbursement",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [1860, 500],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "notes": "Looks up receipt_fingerprint in Immutable_Expense_Audit_Log to prevent double reimbursement."
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-dup-found",
+              "leftValue": "={{ $json.receipt_fingerprint || '' }}",
+              "rightValue": "={{ $('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json.receiptFingerprint }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-09-if-duplicate",
+      "name": "IF: Duplicate Claim Detected?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [2140, 500],
+      "notes": "TRUE -> Blocks duplicate claim immediately in Slack. FALSE -> Proceeds to deterministic BigInt receipt math audit."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:no_entry: *Duplicate Expense Claim Blocked*\n• *Employee:* `{{ $('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json.employeeEmail }}`\n• *Fingerprint:* `{{ $('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json.receiptFingerprint }}`\n• *Amount:* `{{ $('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json.rawTotalNum }} {{ $('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json.currency }}`\nThis exact receipt was already processed (`claim_id: {{ $json.claim_id || 'previously_logged' }}`). Re-submission halted before Apify audit and payroll queue.",
+        "otherOptions": {}
+      },
+      "id": "node-10-slack-duplicate",
+      "name": "Slack: Block Duplicate Claim Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [2140, 800],
+      "notes": "Connect Slack API credential and select your #finance-compliance channel."
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/acts/snowy_divide_r1t~structured-invoice-line-validator/run-sync-get-dataset-items",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"autoCorrectPolicy\": \"single_field_only\",\n  \"invoice\": {{ JSON.stringify($('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json.invoicePayload) }},\n  \"options\": {\n    \"autoCorrectPolicy\": \"single_field_only\",\n    \"toleranceMinorUnits\": 1,\n    \"strictTaxId\": false,\n    \"detectDuplicates\": true\n  }\n}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "node-11-apify-math",
+      "name": "Apify: Deterministic BigInt Receipt Math Audit",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2600, 500],
+      "onError": "continueRegularOutput",
+      "notes": "Attach Apify HTTP Header Auth credential (Authorization: Bearer <APIFY_TOKEN>). Zero-scraping BigInt auditor ($0.004/receipt): https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine company policy checks + deterministic BigInt math audit into a 3-way verdict\nconst pre = $('Code: Compute Receipt Fingerprint & Policy Pre-Check').first().json;\nconst rawAudit = $input.first().json;\nconst audit = Array.isArray(rawAudit) ? rawAudit[0] : rawAudit;\n\nconst apiFailed = Boolean(audit?.error || !audit || typeof audit.status !== 'string');\nconst mathSafe = !apiFailed && (audit.isValid === true || audit.safeToAutoWriteErp === true);\nconst hasPolicyViolations = Array.isArray(pre.policyViolations) && pre.policyViolations.length > 0;\n\nconst finalTotal = Number(audit?.normalizedInvoice?.total ?? pre.rawTotalNum ?? 0);\nconst exceedsCap = finalTotal > pre.policyCapUsd;\n\nlet verdict = 'math_or_policy_violation';\nlet decisionReason = 'Unknown review condition';\n\nif (hasPolicyViolations || apiFailed || !mathSafe) {\n  verdict = 'math_or_policy_violation';\n  decisionReason = hasPolicyViolations\n    ? `Policy violation: ${pre.policyViolations.join(', ')}`\n    : (audit?.reviewReason || audit?.error?.message || 'ambiguous_multi_field_mismatch');\n} else if (exceedsCap) {\n  verdict = 'manager_approval';\n  decisionReason = `Verified total (${finalTotal} ${audit.currency || pre.currency}) exceeds $${pre.policyCapUsd} auto-approve cap`;\n} else {\n  verdict = 'auto_approve';\n  decisionReason = 'Policy compliant, within cap, and BigInt math verified';\n}\n\nconst discrepancies = Array.isArray(audit?.discrepancies) ? audit.discrepancies : [];\nconst discrepancySummary = discrepancies.length > 0\n  ? discrepancies.map((d) => `• ${d.field} [${d.code}]: raw=${d.rawValue} vs expected=${d.suggestedValue} (delta=${d.delta ?? 'N/A'}, autoCorrected=${d.autoCorrected})`).join('\\n')\n  : 'No arithmetic discrepancies';\n\nreturn [{\n  json: {\n    claimId: pre.claimId,\n    receiptFingerprint: pre.receiptFingerprint,\n    intakeChannel: pre.intakeChannel,\n    receivedAt: pre.receivedAt,\n    employeeEmail: pre.employeeEmail,\n    category: pre.category,\n    policyCapUsd: pre.policyCapUsd,\n    verdict,\n    decisionReason,\n    mathSafe,\n    hallucinationDetected: Boolean(audit?.hallucinationDetected),\n    needsHumanReview: verdict !== 'auto_approve',\n    currency: audit?.currency || pre.currency,\n    verifiedTotal: finalTotal,\n    autoCorrectedFields: audit?.autoCorrectedFields || [],\n    discrepancySummary,\n    discrepancies,\n    rawExtracted: audit?.rawExtracted || pre.invoicePayload,\n    normalizedInvoice: audit?.normalizedInvoice || null,\n  },\n}];"
+      },
+      "id": "node-12-code-verdict",
+      "name": "Code: Evaluate Policy + Math Verdict",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2890, 500],
+      "notes": "Computes 3-way verdict: auto_approve | manager_approval | math_or_policy_violation with side-by-side raw vs normalized audit data."
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-auto-approve",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "auto_approve",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Auto-Approved"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-manager-approval",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "manager_approval",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Manager Approval"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "rule-violation",
+                    "leftValue": "={{ $json.verdict }}",
+                    "rightValue": "math_or_policy_violation",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Math / Policy Violation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "node-13-switch-verdict",
+      "name": "Switch: Route by Expense Verdict",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [3180, 500],
+      "notes": "Routes approved claims to Payroll, over-cap claims to Manager Sign-Off, and math/policy violations to Finance Audit."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Payroll_Reimbursement_Queue",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "claim_id": "={{ $json.claimId }}",
+            "employee_email": "={{ $json.employeeEmail }}",
+            "merchant": "={{ $json.normalizedInvoice.vendor_name }}",
+            "receipt_date": "={{ $json.normalizedInvoice.issue_date }}",
+            "category": "={{ $json.category }}",
+            "currency": "={{ $json.currency }}",
+            "subtotal": "={{ $json.normalizedInvoice.subtotal }}",
+            "tax_amount": "={{ $json.normalizedInvoice.tax_amount }}",
+            "reimbursement_total": "={{ $json.verifiedTotal }}",
+            "status": "APPROVED_FOR_PAYROLL"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-14-sheets-payroll",
+      "name": "Google Sheets: Append Payroll Reimbursement Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [3640, 360],
+      "notes": "Connect Google Sheets OAuth2 credential and select your Payroll_Reimbursement_Queue tab."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Immutable_Expense_Audit_Log",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "claim_id": "={{ $('Code: Evaluate Policy + Math Verdict').item.json.claimId }}",
+            "receipt_fingerprint": "={{ $('Code: Evaluate Policy + Math Verdict').item.json.receiptFingerprint }}",
+            "received_at": "={{ $('Code: Evaluate Policy + Math Verdict').item.json.receivedAt }}",
+            "employee_email": "={{ $('Code: Evaluate Policy + Math Verdict').item.json.employeeEmail }}",
+            "verdict": "={{ $('Code: Evaluate Policy + Math Verdict').item.json.verdict }}",
+            "auto_corrected_fields": "={{ JSON.stringify($('Code: Evaluate Policy + Math Verdict').item.json.autoCorrectedFields) }}",
+            "raw_extracted_json": "={{ JSON.stringify($('Code: Evaluate Policy + Math Verdict').item.json.rawExtracted) }}",
+            "normalized_receipt_json": "={{ JSON.stringify($('Code: Evaluate Policy + Math Verdict').item.json.normalizedInvoice) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-15-sheets-audit-log",
+      "name": "Google Sheets: Archive Immutable Expense Audit Log",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [3990, 360],
+      "notes": "Stores receipt_fingerprint + immutable raw vs normalized payloads for duplicate prevention and tax audits."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:white_check_mark: *Expense Claim Auto-Approved for Payroll*\n• *Claim ID:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.claimId }}`\n• *Employee:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.employeeEmail }}`\n• *Merchant:* {{ $('Code: Evaluate Policy + Math Verdict').item.json.normalizedInvoice.vendor_name }} ({{ $('Code: Evaluate Policy + Math Verdict').item.json.category }})\n• *Verified Reimbursement:* *{{ $('Code: Evaluate Policy + Math Verdict').item.json.verifiedTotal }} {{ $('Code: Evaluate Policy + Math Verdict').item.json.currency }}*\n• *Single-Field Math Fixes:* `{{ JSON.stringify($('Code: Evaluate Policy + Math Verdict').item.json.autoCorrectedFields) }}`",
+        "otherOptions": {}
+      },
+      "id": "node-16-slack-approved",
+      "name": "Slack: Notify Employee Approved",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [4340, 360],
+      "notes": "Connect Slack API credential and select your #expense-approvals channel."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Manager_Approval_Queue",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "claim_id": "={{ $json.claimId }}",
+            "receipt_fingerprint": "={{ $json.receiptFingerprint }}",
+            "employee_email": "={{ $json.employeeEmail }}",
+            "category": "={{ $json.category }}",
+            "verified_total": "={{ $json.verifiedTotal }}",
+            "currency": "={{ $json.currency }}",
+            "decision_reason": "={{ $json.decisionReason }}",
+            "raw_extracted_json": "={{ JSON.stringify($json.rawExtracted) }}",
+            "normalized_receipt_json": "={{ JSON.stringify($json.normalizedInvoice) }}",
+            "status": "PENDING_MANAGER_SIGNOFF"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-17-sheets-manager",
+      "name": "Google Sheets: Log Manager Approval Queue",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [3640, 600],
+      "notes": "Logs over-cap claims with verified BigInt math awaiting manager sign-off."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:clipboard: *Manager Approval Requested (Over Policy Cap — Math Verified)*\n• *Claim ID:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.claimId }}` | *Employee:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.employeeEmail }}`\n• *Reason:* {{ $('Code: Evaluate Policy + Math Verdict').item.json.decisionReason }}\n• *Raw Total:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.rawExtracted?.total }}` | *Normalized Verified Total:* *{{ $('Code: Evaluate Policy + Math Verdict').item.json.verifiedTotal }} {{ $('Code: Evaluate Policy + Math Verdict').item.json.currency }}*\nLogged to `Manager_Approval_Queue` for sign-off.",
+        "otherOptions": {}
+      },
+      "id": "node-18-slack-manager",
+      "name": "Slack: Request Manager Approval (Raw vs Normalized)",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [4040, 600],
+      "notes": "Connect Slack API credential and select your #manager-approvals channel."
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Compliance_Exceptions",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "claim_id": "={{ $json.claimId }}",
+            "receipt_fingerprint": "={{ $json.receiptFingerprint }}",
+            "employee_email": "={{ $json.employeeEmail }}",
+            "category": "={{ $json.category }}",
+            "decision_reason": "={{ $json.decisionReason }}",
+            "discrepancy_summary": "={{ $json.discrepancySummary }}",
+            "raw_extracted_json": "={{ JSON.stringify($json.rawExtracted) }}",
+            "normalized_snapshot_json": "={{ JSON.stringify($json.normalizedInvoice) }}",
+            "status": "FINANCE_AUDIT_REQUIRED"
+          }
+        },
+        "options": {}
+      },
+      "id": "node-19-sheets-exception",
+      "name": "Google Sheets: Log Compliance Exception",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [3640, 820],
+      "notes": "Logs ambiguous receipt math discrepancies or restricted category policy violations."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:rotating_light: *Expense Compliance / Math Violation Flagged (Payout Blocked)*\n• *Claim ID:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.claimId }}` | *Employee:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.employeeEmail }}`\n• *Reason:* `{{ $('Code: Evaluate Policy + Math Verdict').item.json.decisionReason }}`\n*Arithmetic Discrepancies:*\n```{{ $('Code: Evaluate Policy + Math Verdict').item.json.discrepancySummary }}```\nLogged to `Compliance_Exceptions` for Finance Audit.",
+        "otherOptions": {}
+      },
+      "id": "node-20-slack-finance",
+      "name": "Slack: Flag Finance Audit Team",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [4040, 820],
+      "notes": "Connect Slack API credential and select your #finance-audit channel."
+    },
+    {
+      "parameters": {},
+      "id": "node-21-error-trigger",
+      "name": "Error Trigger: Expense Pipeline Failure",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [200, 1340],
+      "notes": "Catches unexpected runtime errors across any node so reimbursement workflows never fail silently."
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "",
+          "mode": "id"
+        },
+        "text": "=:x: *Expense Audit Pipeline Runtime Error*\n• *Workflow:* `{{ $json.workflow?.name || 'Employee Expense Auditor' }}`\n• *Failed Node:* `{{ $json.execution?.lastNodeExecuted || 'unknown' }}`\n• *Error:* `{{ $json.execution?.error?.message || 'Unknown error' }}`\n• *Execution ID:* `{{ $json.execution?.id || 'N/A' }}`",
+        "otherOptions": {}
+      },
+      "id": "node-22-slack-ops-error",
+      "name": "Slack: Ops Pipeline Error Alert",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.2,
+      "position": [660, 1340],
+      "notes": "Connect Slack API credential and select your #ops-alerts channel."
+    }
+  ],
+  "connections": {
+    "Gmail Trigger: Expense Inbox": {
+      "main": [
+        [
+          {
+            "node": "Extract Email Attachment Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Email Attachment Text": {
+      "main": [
+        [
+          {
+            "node": "Normalize Expense Claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: Employee Receipt Submission": {
+      "main": [
+        [
+          {
+            "node": "Extract Uploaded Receipt Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Uploaded Receipt Text": {
+      "main": [
+        [
+          {
+            "node": "Normalize Expense Claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Expense Claim": {
+      "main": [
+        [
+          {
+            "node": "OpenAI: Extract Structured Receipt JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI: Extract Structured Receipt JSON": {
+      "main": [
+        [
+          {
+            "node": "Code: Compute Receipt Fingerprint & Policy Pre-Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Compute Receipt Fingerprint & Policy Pre-Check": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Check Duplicate Reimbursement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Check Duplicate Reimbursement": {
+      "main": [
+        [
+          {
+            "node": "IF: Duplicate Claim Detected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF: Duplicate Claim Detected?": {
+      "main": [
+        [
+          {
+            "node": "Slack: Block Duplicate Claim Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Apify: Deterministic BigInt Receipt Math Audit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apify: Deterministic BigInt Receipt Math Audit": {
+      "main": [
+        [
+          {
+            "node": "Code: Evaluate Policy + Math Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code: Evaluate Policy + Math Verdict": {
+      "main": [
+        [
+          {
+            "node": "Switch: Route by Expense Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch: Route by Expense Verdict": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Append Payroll Reimbursement Queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets: Log Manager Approval Queue",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Sheets: Log Compliance Exception",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Append Payroll Reimbursement Queue": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets: Archive Immutable Expense Audit Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Archive Immutable Expense Audit Log": {
+      "main": [
+        [
+          {
+            "node": "Slack: Notify Employee Approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Log Manager Approval Queue": {
+      "main": [
+        [
+          {
+            "node": "Slack: Request Manager Approval (Raw vs Normalized)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets: Log Compliance Exception": {
+      "main": [
+        [
+          {
+            "node": "Slack: Flag Finance Audit Team",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger: Expense Pipeline Failure": {
+      "main": [
+        [
+          {
+            "node": "Slack: Ops Pipeline Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateVersion": "1.0.0-enterprise-annotated",
+    "templateSource": "https://mcp.miaodui.workers.dev/",
+    "apifyActor": "https://apify.com/snowy_divide_r1t/structured-invoice-line-validator"
+  },
+  "tags": [
+    { "name": "expense-management" },
+    { "name": "finance-automation" },
+    { "name": "compliance" },
+    { "name": "apify-mcp" },
+    { "name": "human-in-the-loop" }
+  ]
+}
